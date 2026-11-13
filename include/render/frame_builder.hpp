@@ -29,6 +29,8 @@ namespace render
         // `events` must be sorted by timestamp. Windows without events give blank frames.
         void for_each_frame(std::span<const core::Event> events, const FrameCallback &callback) const;
 
+        std::int64_t step_us() const { return settings_.stepus; }
+
     private:
         Renderer renderer_;
         FrameSettings settings_;

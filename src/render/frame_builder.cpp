@@ -21,7 +21,8 @@ namespace render
     {
         if (events.empty())
             return;
-
+        if (!core::is_time_sorted(events))
+            throw std::invalid_argument("FrameBuilder: events must be sorted by timestamp");
         const std::int64_t last = events.back().timestamp;
         for (std::int64_t begin = events.front().timestamp; begin <= last; begin += settings_.step_us)
         {

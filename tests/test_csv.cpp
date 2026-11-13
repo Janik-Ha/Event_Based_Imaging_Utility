@@ -92,13 +92,13 @@ TEST_CASE("CSVReader maps polarity > 0 to ON and anything else to OFF", "[csv]")
 
 TEST_CASE("CSVReader keeps timestamps beyond 32 bits and negative timestamps", "[csv]")
 {
-    TempFile file("5000000000,1,1,1\n-7,2,2,0\n");
+    TempFile file("-7,2,2,0\n5000000000,1,1,1\n");
 
     const auto events = read_all(file.path());
 
     REQUIRE(events.size() == 2);
-    CHECK(events[0].timestamp == 5000000000LL);
-    CHECK(events[1].timestamp == -7);
+    CHECK(events[0].timestamp == -7);
+    CHECK(events[1].timestamp == 5000000000LL);
 }
 
 TEST_CASE("CSVReader handles a file without a trailing newline", "[csv]")
@@ -187,4 +187,40 @@ TEST_CASE("CSVReader throws when the file cannot be opened", "[csv][error]")
     const std::filesystem::path missing = "this_file_does_not_exist.csv";
 
     REQUIRE_THROWS_AS(io::CSVReader(missing), std::runtime_error);
+}
+
+TEST_CASE("CSVReader accepts events that share a timestamp", "[csv]")
+{
+    TempFile file("100,1,1,1\n100,2,2,0\n100,3,3,1\n");
+
+    CHECK(read_all(file.path()).size() == 3);
+}
+
+TEST_CASE("CSVReader rejects a timestamp that goes backwards and names the line", "[csv][error]")
+{
+    // line 1 is the header, lines 2 and 3 are fine, line 4 goes back in time
+    TempFile file("timestamp,x,y,polarity\n100,1,1,1\n200,2,2,0\n150,3,3,1\n");
+
+    REQUIRE_THROWS_WITH(read_all(file.path()), Catch::Matchers::ContainsSubstring("line 4"));
+}
+
+TEST_CASE("CSVReader detects a backwards timestamp across separate read calls", "[csv][error]")
+{
+    // With a buffer of one event, every event arrives in its own read() call.
+    TempFile file("100,1,1,1\n200,2,2,0\n150,3,3,1\n");
+
+    REQUIRE_THROWS_WITH(read_all(file.path(), 1), Catch::Matchers::ContainsSubstring("line 3"));
+}
+
+TEST_CASE("CSVReader reports the resolution it was given or none", "[csv]")
+{
+    TempFile file("100,1,1,1\n");
+
+    const io::CSVReader without_size(file.path());
+    CHECK_FALSE(without_size.resolution().has_value());
+
+    const io::CSVReader with_size(file.path(), core::Resolution{640, 480});
+    REQUIRE(with_size.resolution().has_value());
+    CHECK(with_size.resolution()->width == 640);
+    CHECK(with_size.resolution()->height == 480);
 }

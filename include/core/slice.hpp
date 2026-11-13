@@ -8,9 +8,14 @@
 
 namespace core
 {
-    // Returns the events with t_begin <= timestamp < t_end as a view into `events`.
-    // `events` must be sorted by timestamp. Uses binary search, so it is O(log n).
-    inline std::span<const Event> time_slice(std::span<const Event> events, std::int64_t t_begin, std::int64_t t_end)
+    inline bool is_time_sorted(std::span<const Event> events)
+    {
+        return std::is_sorted(events.begin(), events.end(),
+                              [](const Event &a, const Event &b)
+                              { return a.timestamp < b.timestamp; });
+    }
+
+    inline std::span<const Event> time_slice(std::span<const Event> events, std::int64_t t_begin, std::int64_t t_end);
     {
         const auto before = [](const Event &e, std::int64_t t)
         { return e.timestamp < t; };

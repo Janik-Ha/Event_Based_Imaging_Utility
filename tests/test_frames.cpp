@@ -32,14 +32,13 @@ TEST_CASE("FrameBuilder makes one frame per window, including empty ones", "[fra
     std::vector<int> painted; // number of non-white pixels per frame
 
     builder.for_each_frame(kEvents, [&](const core::Image &img, std::int64_t begin)
-    {
+                           {
         starts.push_back(begin);
         int n = 0;
         for (std::size_t i = 0; i < img.data.size(); i += 3)
             if (img.data[i] != 255 || img.data[i + 1] != 255 || img.data[i + 2] != 255)
                 ++n;
-        painted.push_back(n);
-    });
+        painted.push_back(n); });
 
     // windows [0,10) [10,20) [20,30): the first holds 2 events, the second 2, the third 1
     CHECK(starts == std::vector<std::int64_t>{0, 10, 20});
@@ -68,4 +67,33 @@ TEST_CASE("FrameBuilder does nothing for no events and rejects bad settings", "[
     const render::Renderer r(core::Resolution{2, 2});
     CHECK_THROWS_AS(render::FrameBuilder(r, {0, 0}), std::invalid_argument);
     CHECK_THROWS_AS(render::FrameBuilder(r, {10, -1}), std::invalid_argument);
+}
+
+TEST_CASE("is_time_sorted accepts sorted and equal timestamps and rejects decreasing ones", "[slice]")
+{
+    CHECK(core::is_time_sorted(kEvents)); // kEvents has two events at t = 10
+    CHECK(core::is_time_sorted({}));
+
+    const std::vector<core::Event> unsorted = {{10, 0, 0, true}, {5, 0, 0, true}};
+    CHECK_FALSE(core::is_time_sorted(unsorted));
+}
+
+TEST_CASE("FrameBuilder rejects events that are not sorted by timestamp", "[frames][error]")
+{
+    const render::FrameBuilder builder(render::Renderer(core::Resolution{2, 2}));
+    const std::vector<core::Event> unsorted = {{10, 0, 0, true}, {5, 1, 1, false}};
+    int calls = 0;
+
+    CHECK_THROWS_AS(builder.for_each_frame(unsorted, [&](const core::Image &, std::int64_t)
+                                           { ++calls; }),
+                    std::invalid_argument);
+    CHECK(calls == 0); // it must refuse before producing any frame
+}
+
+TEST_CASE("FrameBuilder reports its step and defaults it to the window", "[frames]")
+{
+    const render::Renderer renderer(core::Resolution{2, 2});
+
+    CHECK(render::FrameBuilder(renderer, {10000, 0}).step_us() == 10000);
+    CHECK(render::FrameBuilder(renderer, {10000, 2500}).step_us() == 2500);
 }

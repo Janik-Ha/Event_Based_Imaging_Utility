@@ -3,6 +3,9 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <optional>
+#include <string>
+#include <cstdint>
 
 #include "io/source.hpp"
 
@@ -21,11 +24,17 @@ namespace io
         {
             return done_;
         }
+        std::optional<core::Resolution> resolution() const override
+        {
+            return std::nullopt;
+        }
 
     private:
         std::ifstream in_;
         std::string line_;
         std::size_t line_number_ = 0;
         bool done_ = false;
+        std::optional<core::Resolution> resolution_;
+        std::optional<std::int64_t> last_timestamp_;
     };
 }

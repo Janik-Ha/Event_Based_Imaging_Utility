@@ -22,21 +22,4 @@ namespace core
         std::uint16_t height;
     };
 
-    struct EventPacket
-    {
-        std::uint32_t size; // number of events in the packet
-        Event *events;      // pointer to the array of events
-    };
-
-    struct Rate
-    {
-        std::uint32_t events_per_second; // number of events per second
-    };
-
-    struct EventHeader
-    {
-        Resolution resolution;
-        Rate rate;
-    };
-
-};
+}

@@ -13,13 +13,7 @@ int main(int argc, char **argv)
     try
     {
         io::CSVReader reader(argv[1]);
-        std::vector<core::Event> events;
-        std::vector<core::Event> buffer(1 << 16);
-        while (!reader.done())
-        {
-            const std::size_t n = reader.read(buffer);
-            events.insert(events.end(), buffer.data(), buffer.data() + n);
-        }
+        const std::vector<core::Event> events = io::read_all(reader);
 
         std::cout << events.size() << " events\n";
         if (!events.empty())
