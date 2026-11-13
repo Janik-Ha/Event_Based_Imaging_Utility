@@ -1,0 +1,36 @@
+cmake_minimum_required(VERSION 3.21)
+project(Event_Based_Imaging_Utility VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_EXTENSIONS OFF)   # -std=c++20, not gnu++20
+
+add_library(ebi STATIC
+    src/io/csv.cpp
+    src/io/png.cpp
+    src/render/renderer.cpp
+    src/render/frame_builder.cpp
+)
+add_library(ebi::ebi ALIAS ebi)
+target_include_directories(ebi PUBLIC include)
+target_compile_features(ebi PUBLIC cxx_std_20)
+
+if(MSVC)
+    target_compile_options(ebi PRIVATE /W4)
+else()
+    target_compile_options(ebi PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(ebi_smoke examples/smoke.cpp)
+target_link_libraries(ebi_smoke PRIVATE ebi::ebi)
+
+add_executable(ebi_render_csv examples/render_csv.cpp)
+target_link_libraries(ebi_render_csv PRIVATE ebi::ebi)
+
+add_executable(ebi_render_frames examples/render_frames.cpp)
+target_link_libraries(ebi_render_frames PRIVATE ebi::ebi)
+
+option(EBI_BUILD_TESTS "Build the unit tests" ON)
+if(EBI_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
+
