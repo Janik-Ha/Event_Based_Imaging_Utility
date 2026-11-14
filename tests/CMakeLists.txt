@@ -7,7 +7,14 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(Catch2)
 list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
 
-add_executable(ebi_tests test_csv.cpp test_render.cpp test_png.cpp test_frames.cpp test_source.cpp)
+add_executable(ebi_tests
+    test_csv.cpp
+    test_render.cpp
+    test_png.cpp
+    test_frames.cpp
+    test_source.cpp
+    test_video.cpp
+)
 target_link_libraries(ebi_tests PRIVATE ebi::ebi Catch2::Catch2WithMain)
 
 include(Catch)

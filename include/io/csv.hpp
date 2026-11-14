@@ -1,11 +1,10 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <string>
 #include <optional>
 #include <string>
-#include <cstdint>
 
 #include "io/source.hpp"
 
@@ -17,7 +16,8 @@ namespace io
     class CSVReader final : public EventSource
     {
     public:
-        explicit CSVReader(const std::filesystem::path &file_path);
+        explicit CSVReader(const std::filesystem::path &file_path,
+                           std::optional<core::Resolution> resolution = std::nullopt);
 
         std::size_t read(std::span<core::Event> out) override;
         bool done() const override
@@ -26,7 +26,7 @@ namespace io
         }
         std::optional<core::Resolution> resolution() const override
         {
-            return std::nullopt;
+            return resolution_;
         }
 
     private:

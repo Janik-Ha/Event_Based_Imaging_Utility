@@ -15,16 +15,6 @@ namespace io
             return std::isspace(static_cast<unsigned char>(c)) != 0;
         }
 
-        bool is_time_sorted(std::span<const core::Event> events)
-        {
-            for (std::size_t i = 1; i < events.size(); ++i)
-            {
-                if (events[i].timestamp <= events[i - 1].timestamp)
-                    return false;
-            }
-            return true;
-        }
-
         bool next_int(std::string_view &s, std::int64_t &value)
         {
             while (!s.empty() && (s.front() == ',' || is_space(s.front())))
@@ -60,7 +50,8 @@ namespace io
         }
     }
 
-    CSVReader::CSVReader(const std::filesystem::path &file_path) : in_(file_path)
+    CSVReader::CSVReader(const std::filesystem::path &file_path, std::optional<core::Resolution> resolution)
+        : in_(file_path), resolution_(resolution)
     {
         if (!in_)
             throw std::runtime_error("CSV: failed to open file " + file_path.string());
@@ -69,23 +60,23 @@ namespace io
     std::size_t CSVReader::read(std::span<core::Event> out)
     {
         std::size_t count = 0;
-        std::span<core::Event> old = out.copy();
         while (count < out.size() && std::getline(in_, line_))
         {
             ++line_number_;
             if (parse_line(line_, out[count], line_number_))
             {
+                // Compare with the previous event. last_timestamp_ is a member, so it still
+                // holds the last event of the previous read() call: the check also works
+                // across buffer boundaries.
                 const std::int64_t t = out[count].timestamp;
                 if (last_timestamp_ && t < *last_timestamp_)
-                    throw std::runtime_error("CSV: events are not sorted by timestamp on line " + std::to_string(line_number_));
+                {
+                    throw std::runtime_error("CSV: timestamp goes backwards on line " + std::to_string(line_number_) +
+                                             " (" + std::to_string(t) + " after " + std::to_string(*last_timestamp_) + ")");
+                }
                 last_timestamp_ = t;
                 ++count;
             }
-        }
-        if (!is_time_sorted(out.subspan(0, count)))
-        {
-            std::span<const core::Event> old_span(old.data(), count);
-            throw std::runtime_error("CSV: events are not sorted by timestamp");
         }
         if (in_.eof() || !in_)
             done_ = true;

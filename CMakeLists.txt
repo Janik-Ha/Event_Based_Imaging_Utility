@@ -8,6 +8,8 @@ add_library(ebi STATIC
     src/io/png.cpp
     src/render/renderer.cpp
     src/render/frame_builder.cpp
+    src/video/process_pipe.cpp
+    src/video/video_writer.cpp
 )
 add_library(ebi::ebi ALIAS ebi)
 target_include_directories(ebi PUBLIC include)
@@ -28,9 +30,11 @@ target_link_libraries(ebi_render_csv PRIVATE ebi::ebi)
 add_executable(ebi_render_frames examples/render_frames.cpp)
 target_link_libraries(ebi_render_frames PRIVATE ebi::ebi)
 
+add_executable(ebi_render_video examples/render_video.cpp)
+target_link_libraries(ebi_render_video PRIVATE ebi::ebi)
+
 option(EBI_BUILD_TESTS "Build the unit tests" ON)
 if(EBI_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()
-

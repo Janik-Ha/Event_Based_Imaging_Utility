@@ -15,7 +15,7 @@ namespace core
                               { return a.timestamp < b.timestamp; });
     }
 
-    inline std::span<const Event> time_slice(std::span<const Event> events, std::int64_t t_begin, std::int64_t t_end);
+    inline std::span<const Event> time_slice(std::span<const Event> events, std::int64_t t_begin, std::int64_t t_end)
     {
         const auto before = [](const Event &e, std::int64_t t)
         { return e.timestamp < t; };

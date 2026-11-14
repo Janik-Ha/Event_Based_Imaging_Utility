@@ -6,9 +6,9 @@ can look at. The goal is a small, dependency-free toolkit that turns any event s
 (camera recordings, other event formats, ordinary video, hand-made test data) into
 any event format or into a video, offline and in real time.
 
-> **Status: early development.** The core types, CSV input, rendering, time windows and
-> PNG output work and are tested. Everything under [Roadmap](#roadmap) is planned, not
-> built. Interfaces will still change.
+> **Status: early development.** The core types, CSV input, rendering, time windows, PNG
+> output and MP4 video export work and are tested. Everything under [Roadmap](#roadmap) is
+> planned, not built. Interfaces will still change.
 
 ## What an event camera produces
 
@@ -31,7 +31,8 @@ Each event here is:
 | Time      | `core::time_slice` (binary search), fixed or overlapping time windows |
 | Rendering | Events to RGB image, configurable background / ON / OFF colours       |
 | Output    | PNG (gray or RGB, no external library)                                |
-| Tests     | Catch2 unit tests for every module                                    |
+| Video     | MP4 / MKV / MOV via ffmpeg (H.264, `yuv420p`), optional at runtime    |
+| Tests     | Catch2 unit tests for every module; ffmpeg tests skip if it is missing |
 
 ## Requirements
 
@@ -42,6 +43,9 @@ Each event here is:
 - Internet access on the first configure: the tests download
   [Catch2](https://github.com/catchorg/Catch2) v3.7.1 through CMake `FetchContent`.
 - Optional: Python 3, to generate the moving-dot sample data.
+- Optional: [ffmpeg](https://ffmpeg.org/) with `ffprobe`, to write videos. The build does not
+  need it; only `ebi_render_video` and the video tests use it at runtime.
+  On Windows: `winget install Gyan.FFmpeg`, then open a new terminal and check `ffmpeg -version`.
 
 The library itself has no third-party dependencies.
 
@@ -61,6 +65,9 @@ download), add `-DEBI_BUILD_TESTS=OFF`.
 ```sh
 ctest --test-dir build --output-on-failure
 ```
+
+All tests run when ffmpeg and ffprobe are on the `PATH`. Without them, the five video tests
+that need ffmpeg are reported as *skipped*, not failed.
 
 ## Quick start
 
@@ -106,6 +113,26 @@ red leading edge and a blue trailing edge.
 
 Each frame contains `window_us` microseconds of events. Shorter windows give more,
 sparser frames; longer windows give fewer frames with motion trails.
+
+### 5. Render a video you can watch
+
+```sh
+# usage: ebi_render_video <in.csv> <out.mp4> <width> <height> <window_us> [fps]
+./build/ebi_render_video examples/dot.csv dot.mp4 160 120 10000
+# 12 frames written to dot.mp4
+# playback speed: 0.3x real time
+
+./build/ebi_render_video examples/dot.csv smooth.mp4 160 120 2000 60
+# 60 frames written to smooth.mp4
+# playback speed: 0.12x real time
+```
+
+Each frame covers `window_us` of event time and is shown for `1/fps` seconds, so the
+playback speed is `window_us × fps` in seconds. The example prints the result. A 10 ms
+window at 30 fps plays at 0.3× real time.
+
+Note the requirement for a video: the file has to be writable, and its folder must exist.
+If ffmpeg is missing, the program says so and exits with an error.
 
 ## Using the library
 
@@ -161,6 +188,22 @@ Always loop on `done()`, not on the count. Because you own the buffer, reading a
 nothing, which matters for real-time use. `io::read_all(source)` does the loop for you
 for finite sources such as files.
 
+**Writing video.** `video::VideoWriter` takes `core::Image` frames and sends them to ffmpeg
+through a pipe. It knows nothing about events, so any frame source can use it:
+
+```cpp
+video::VideoWriter writer("out.mp4", core::Resolution{160, 120}, video::VideoSettings{.fps = 30});
+builder.for_each_frame(events, [&](const core::Image &image, std::int64_t)
+{
+    writer.write(image);
+});
+writer.close(); // finishes the file and throws if ffmpeg reported an error
+```
+
+`VideoSettings` holds the frame rate (`fps`), the quality (`crf`: 0 is lossless, 18 is
+visually lossless, 51 is the worst), the codec and the ffmpeg program name. Writing an
+image of the wrong size or without 3 channels throws `std::invalid_argument`.
+
 **Time windows.** `render::FrameBuilder` walks a recording from its first to its last
 event and renders one image per window:
 
@@ -173,8 +216,10 @@ event and renders one image per window:
 skips time. Windows without events give blank frames.
 
 **Events must be sorted by timestamp.** `time_slice` and `FrameBuilder` use binary search
-and silently give wrong results on unsorted input. Readers keep the file's order, so make
-sure your data is sorted.
+and silently give wrong results on unsorted input, so they refuse it. `FrameBuilder` throws
+`std::invalid_argument`, and `io::CSVReader` throws `std::runtime_error` naming the line where
+the time goes backwards. Equal timestamps are allowed, since cameras emit many events per
+microsecond.
 
 ## CSV format
 
@@ -193,16 +238,22 @@ timestamp,x,y,polarity
 - Polarity `> 0` is ON; `0` or negative is OFF.
 - `x` and `y` must be between 0 and 65535. A malformed data line or an out-of-range
   coordinate throws an error that names the line number.
+- A timestamp that goes backwards throws an error that names the line. This is checked across
+  reads, so it also works with small buffers.
+- A CSV file does not store the sensor size. Pass it to the reader if you know it:
+  `io::CSVReader reader(path, core::Resolution{640, 480});`. Then `resolution()` returns it;
+  otherwise it returns `std::nullopt`.
 
 ## Project layout
 
 ```text
 include/
-  core/      Event, Resolution, Image, time_slice
-  io/        EventSource interface, CSV reader, PNG writer
+  core/      Event, Resolution, Image, time_slice, is_time_sorted
+  io/        EventSource interface, read_all, CSV reader, PNG writer
   render/    Renderer (events -> image), FrameBuilder (time windows)
+  video/     ProcessPipe (talks to ffmpeg), VideoWriter (frames -> MP4)
 src/         implementations, same structure as include/
-examples/    small programs and sample data
+examples/    small programs (render_video.cpp is the video one) and sample data
 tests/       Catch2 unit tests
 ```
 
@@ -210,16 +261,14 @@ tests/       Catch2 unit tests
 
 Roughly in this order:
 
-1. **Video export.** Write frames to MP4 by piping them to ffmpeg. ffmpeg will be an
-   optional runtime dependency, not needed to build.
-2. **Event formats.** An `EventSink` interface, CSV writer, Prophesee DAT reader and writer,
+1. **Event formats.** An `EventSink` interface, CSV writer, Prophesee DAT reader and writer,
    and a single `io::open(path)` that picks the reader from the file.
-3. **Hand-made events.** Build event streams in code: synthetic shapes and motion with
+2. **Hand-made events.** Build event streams in code: synthetic shapes and motion with
    known ground truth, for testing.
-4. **Video to events.** Decode ordinary video and simulate what an event camera would
+3. **Video to events.** Decode ordinary video and simulate what an event camera would
    have recorded, with configurable contrast threshold, refractory period and noise.
-5. **More formats.** NumPy `.npy`, Prophesee RAW (EVT2/EVT3), HDF5, AEDAT4.
-6. **Tools and integrations.** An `ebi` command-line tool (`convert`, `render`, `info`),
+4. **More formats.** NumPy `.npy`, Prophesee RAW (EVT2/EVT3), HDF5, AEDAT4.
+5. **Tools and integrations.** An `ebi` command-line tool (`convert`, `render`, `info`),
    a settings file, a live viewer, real-time streaming from cameras, and Python bindings.
 
 ## License
