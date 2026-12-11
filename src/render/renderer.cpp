@@ -25,7 +25,9 @@ namespace render
         {
             if (e.x >= resolution_.width || e.y >= resolution_.height)
                 continue;
-            const Color &c = e.polarity ? settings_.on_color : settings_.off_color;
+            if (e.polarity == 0.5f) // 0.5 means no change: nothing to draw
+                continue;
+            const Color &c = e.polarity > 0.5f ? settings_.on_color : settings_.off_color;
             std::copy(c.begin(), c.end(), image.pixel(e.x, e.y));
         }
         return image;

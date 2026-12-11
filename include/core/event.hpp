@@ -10,7 +10,10 @@ namespace core
         std::int64_t timestamp; // microseconds
         std::uint16_t x;
         std::uint16_t y;
-        bool polarity; // true = ON, false = OFF
+        // Direction and strength of the brightness change, from 0 to 1:
+        // 0.0 = strongest darker (OFF), 0.5 = no change, 1.0 = strongest brighter (ON).
+        // Plain ON/OFF events, as cameras and most files give them, are 1.0 and 0.0.
+        float polarity;
     };
 
     static_assert(sizeof(Event) == 16, "Event struct size must be 16 bytes");

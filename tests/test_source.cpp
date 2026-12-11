@@ -50,7 +50,7 @@ namespace
     {
         std::vector<core::Event> events;
         for (int i = 0; i < n; ++i)
-            events.push_back({i * 10, static_cast<std::uint16_t>(i), static_cast<std::uint16_t>(i + 1), i % 2 == 0});
+            events.push_back({i * 10, static_cast<std::uint16_t>(i), static_cast<std::uint16_t>(i + 1), i % 2 == 0 ? 1.0f : 0.0f});
         return events;
     }
 

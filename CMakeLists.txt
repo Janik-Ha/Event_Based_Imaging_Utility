@@ -6,6 +6,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)   # -std=c++20, not gnu++20
 add_library(ebi STATIC
     src/io/csv.cpp
     src/io/png.cpp
+    src/io/dat.cpp
     src/render/renderer.cpp
     src/render/frame_builder.cpp
     src/video/process_pipe.cpp

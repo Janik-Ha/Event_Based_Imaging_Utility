@@ -15,7 +15,11 @@ namespace io
             return std::isspace(static_cast<unsigned char>(c)) != 0;
         }
 
-        bool next_int(std::string_view &s, std::int64_t &value)
+        // Skips separators, then parses one number into `value`. A template, because the
+        // same code works for the integer fields and for the floating-point polarity:
+        // std::from_chars has an overload for both.
+        template <typename T>
+        bool next_number(std::string_view &s, T &value)
         {
             while (!s.empty() && (s.front() == ',' || is_space(s.front())))
             {
@@ -39,13 +43,17 @@ namespace io
             if (!(std::isdigit(static_cast<unsigned char>(line.front())) || line.front() == '-'))
                 return false;
 
-            std::int64_t t, x, y, p;
-            if (!next_int(line, t) || !next_int(line, x) || !next_int(line, y) || !next_int(line, p))
+            std::int64_t t, x, y;
+            double p;
+            if (!next_number(line, t) || !next_number(line, x) || !next_number(line, y) || !next_number(line, p))
                 throw std::runtime_error("CSV: malformed line " + std::to_string(line_number));
             if (x < 0 || x > 65535 || y < 0 || y > 65535)
                 throw std::runtime_error("CSV: coordinate out of range on line " + std::to_string(line_number));
+            // Written this way so that NaN is rejected too: every comparison with NaN is false.
+            if (!(p >= 0.0 && p <= 1.0))
+                throw std::runtime_error("CSV: polarity must be between 0 and 1 on line " + std::to_string(line_number));
 
-            e = core::Event{t, static_cast<std::uint16_t>(x), static_cast<std::uint16_t>(y), p > 0};
+            e = core::Event{t, static_cast<std::uint16_t>(x), static_cast<std::uint16_t>(y), static_cast<float>(p)};
             return true;
         }
     }

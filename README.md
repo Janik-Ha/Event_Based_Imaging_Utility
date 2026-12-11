@@ -1,27 +1,27 @@
 # Event-Based Imaging Utility
 
-A C++20 library for working with data from event cameras (also called DVS or neuromorphic
-cameras). It reads event streams, slices them in time, and renders them into images you
-can look at. The goal is a small, dependency-free toolkit that turns any event source
-(camera recordings, other event formats, ordinary video, hand-made test data) into
-any event format or into a video, offline and in real time.
+This is a small C++20 project for working with data from event cameras (also called DVS or
+neuromorphic cameras). It can read event streams, split them into time windows, and turn
+them into images or videos. I wanted to make it easier to inspect event-camera data without
+needing a large library or extra dependencies.
 
 > **Status: early development.** The core types, CSV input, rendering, time windows, PNG
-> output and MP4 video export work and are tested. Everything under [Roadmap](#roadmap) is
-> planned, not built. Interfaces will still change.
+> output, and MP4 video export are implemented and have tests. The items in the
+> [Roadmap](#roadmap) are ideas for later and are not available yet. Some interfaces may
+> still change.
 
 ## What an event camera produces
 
-A normal camera sends full frames at a fixed rate. An event camera sends one small
-message per pixel whenever that pixel's brightness changes, so a still scene produces
-almost nothing and a moving edge produces a stream of events with microsecond timing.
-Each event here is:
+A normal camera sends complete images at a fixed rate. An event camera instead sends a
+message when a pixel's brightness changes. This means a still scene may produce very few
+events, while a moving edge can produce many. Each event has a timestamp in microseconds
+and a pixel location:
 
 | Field       | Type      | Meaning                                         |
 |-------------|-----------|-------------------------------------------------|
 | `timestamp` | `int64_t` | microseconds                                    |
 | `x`, `y`    | `uint16_t`| pixel position, origin top-left                 |
-| `polarity`  | `bool`    | `true` = brighter (ON), `false` = darker (OFF)  |
+| `polarity`  | `float`   | `0` = strongest darker (OFF), `0.5` = no change, `1` = strongest brighter (ON) |
 
 ## Features
 
@@ -47,7 +47,7 @@ Each event here is:
   need it; only `ebi_render_video` and the video tests use it at runtime.
   On Windows: `winget install Gyan.FFmpeg`, then open a new terminal and check `ffmpeg -version`.
 
-The library itself has no third-party dependencies.
+The library itself does not need any third-party libraries.
 
 ## Building
 
@@ -56,9 +56,9 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-To pick the compiler explicitly, for example MinGW on Windows, add
-`-DCMAKE_CXX_COMPILER=g++` to the first command. To skip the tests (and the Catch2
-download), add `-DEBI_BUILD_TESTS=OFF`.
+To choose a compiler explicitly, such as MinGW on Windows, add
+`-DCMAKE_CXX_COMPILER=g++` to the first command. To skip the tests and avoid downloading
+Catch2, add `-DEBI_BUILD_TESTS=OFF`.
 
 ### Running the tests
 
@@ -66,8 +66,8 @@ download), add `-DEBI_BUILD_TESTS=OFF`.
 ctest --test-dir build --output-on-failure
 ```
 
-All tests run when ffmpeg and ffprobe are on the `PATH`. Without them, the five video tests
-that need ffmpeg are reported as *skipped*, not failed.
+The video tests need `ffmpeg` and `ffprobe` on your `PATH`. If they are missing, those tests
+are skipped; the other tests can still run.
 
 ## Quick start
 
@@ -83,10 +83,9 @@ Build first, then from the repository root:
 
 ### 2. Generate test data
 
-`make_dot_csv.py` writes a disc moving along a sine path on a
-160 × 120 sensor. Pixels the disc moves onto fire ON events, pixels it leaves fire OFF
-events, which is how an event camera sees a moving object. A generated copy is already
-in `examples/dot.csv`.
+`make_dot_csv.py` creates data for a disc moving along a sine-shaped path on a 160 × 120
+sensor. Pixels the disc moves onto produce ON events, and pixels it leaves produce OFF
+events. There is already a generated copy in `examples/dot.csv`.
 
 ```sh
 python examples/make_dot_csv.py > examples/dot.csv
@@ -100,8 +99,8 @@ python examples/make_dot_csv.py > examples/dot.csv
 ./build/ebi_render_csv examples/dot.csv window.png 160 120 60000 64000
 ```
 
-The first image shows the dot's whole path. The second shows 4 ms of it: a ring with a
-red leading edge and a blue trailing edge.
+The first image shows the dot's full path. The second shows a 4 ms time window, where you
+can see a ring with a red leading edge and a blue trailing edge.
 
 ### 4. Render a sequence of frames
 
@@ -111,8 +110,9 @@ red leading edge and a blue trailing edge.
 # 12 frames written to frames
 ```
 
-Each frame contains `window_us` microseconds of events. Shorter windows give more,
-sparser frames; longer windows give fewer frames with motion trails.
+Each frame uses `window_us` microseconds of events. A shorter window makes more frames with
+fewer events in each one. A longer window makes fewer frames, and moving objects leave
+longer trails.
 
 ### 5. Render a video you can watch
 
@@ -127,12 +127,12 @@ sparser frames; longer windows give fewer frames with motion trails.
 # playback speed: 0.12x real time
 ```
 
-Each frame covers `window_us` of event time and is shown for `1/fps` seconds, so the
-playback speed is `window_us × fps` in seconds. The example prints the result. A 10 ms
-window at 30 fps plays at 0.3× real time.
+Each frame covers `window_us` of event time and is shown for `1/fps` seconds. The playback
+speed is `window_us × fps` (with `window_us` converted to seconds). The example prints the
+speed when it finishes. For example, a 10 ms window at 30 fps plays at 0.3× real time.
 
-Note the requirement for a video: the file has to be writable, and its folder must exist.
-If ffmpeg is missing, the program says so and exits with an error.
+To write a video, the output file must be writable and its folder must already exist. If
+`ffmpeg` is missing, the program prints an error and exits.
 
 ## Using the library
 
@@ -178,18 +178,18 @@ Linking `ebi::ebi` gives you the include path and C++20 automatically.
 
 ## Concepts
 
-**Reading events.** Every input format implements `io::EventSource`:
+**Reading events.** Each input format uses the `io::EventSource` interface:
 
-- `read(std::span<core::Event> out)` fills a buffer you own and returns how many events it
-  wrote. It may return fewer than you asked for, even zero, without being finished.
-- `done()` becomes true once no more events will ever come.
+- `read(std::span<core::Event> out)` fills a buffer you provide and returns how many events
+  it wrote. It can return fewer events than you asked for, or even zero, before it is done.
+- `done()` becomes true when there are no more events to read.
 
-Always loop on `done()`, not on the count. Because you own the buffer, reading allocates
-nothing, which matters for real-time use. `io::read_all(source)` does the loop for you
-for finite sources such as files.
+Keep reading until `done()` is true rather than stopping when one call returns zero. The
+buffer is provided by the caller, so this interface does not allocate a new buffer for each
+read. For finite sources such as files, `io::read_all(source)` handles the loop for you.
 
-**Writing video.** `video::VideoWriter` takes `core::Image` frames and sends them to ffmpeg
-through a pipe. It knows nothing about events, so any frame source can use it:
+**Writing video.** `video::VideoWriter` sends `core::Image` frames to ffmpeg through a pipe.
+It works with images, so you can use it with frames made from events or another source:
 
 ```cpp
 video::VideoWriter writer("out.mp4", core::Resolution{160, 120}, video::VideoSettings{.fps = 30});
@@ -200,26 +200,27 @@ builder.for_each_frame(events, [&](const core::Image &image, std::int64_t)
 writer.close(); // finishes the file and throws if ffmpeg reported an error
 ```
 
-`VideoSettings` holds the frame rate (`fps`), the quality (`crf`: 0 is lossless, 18 is
-visually lossless, 51 is the worst), the codec and the ffmpeg program name. Writing an
-image of the wrong size or without 3 channels throws `std::invalid_argument`.
+`VideoSettings` lets you set the frame rate (`fps`), quality (`crf`), codec, and ffmpeg
+program name. A `crf` of 0 is lossless, 18 is usually visually lossless, and 51 is the
+lowest quality. Writing an image with the wrong size or without 3 channels throws
+`std::invalid_argument`.
 
-**Time windows.** `render::FrameBuilder` walks a recording from its first to its last
-event and renders one image per window:
+**Time windows.** `render::FrameBuilder` goes through a recording from its first event to its
+last and makes one image for each time window:
 
 | Setting     | Meaning                                                             |
 |-------------|---------------------------------------------------------------------|
 | `window_us` | event time that goes into one frame                                 |
 | `step_us`   | time between the starts of consecutive frames; `0` = same as window |
 
-`step_us < window_us` gives overlapping frames for smoother playback, `step_us > window_us`
-skips time. Windows without events give blank frames.
+When `step_us < window_us`, the frames overlap, which can make playback smoother. When
+`step_us > window_us`, some event time is skipped. A window with no events produces a blank
+frame.
 
-**Events must be sorted by timestamp.** `time_slice` and `FrameBuilder` use binary search
-and silently give wrong results on unsorted input, so they refuse it. `FrameBuilder` throws
-`std::invalid_argument`, and `io::CSVReader` throws `std::runtime_error` naming the line where
-the time goes backwards. Equal timestamps are allowed, since cameras emit many events per
-microsecond.
+**Events must be sorted by timestamp.** `time_slice` and `FrameBuilder` rely on events being
+in time order. `FrameBuilder` throws `std::invalid_argument` for unsorted input, and
+`io::CSVReader` reports the line where it finds a timestamp that goes backwards. Equal
+timestamps are okay because a camera can produce several events in the same microsecond.
 
 ## CSV format
 
@@ -229,17 +230,19 @@ timestamp,x,y,polarity
 250,11,20,0
 ```
 
-- One event per line: `timestamp, x, y, polarity`. Timestamps are integer microseconds
-  (64-bit, may be negative).
+- Put one event on each line: `timestamp, x, y, polarity`. Timestamps are integer
+  microseconds stored as 64-bit values, so they can be negative.
 - Fields are separated by commas, whitespace, or both. Leading spaces and Windows line
   endings are fine.
-- Blank lines and lines that do not start with a digit or `-` (headers, `#` comments) are
-  skipped.
-- Polarity `> 0` is ON; `0` or negative is OFF.
+- Blank lines and lines that do not start with a digit or `-` are skipped. This includes
+  headers and `#` comments.
+- Polarity is a number from 0 to 1. `1` is ON (brighter) and `0` is OFF (darker), so ordinary
+  0/1 files work as they are. Values in between give the strength of the change, for example
+  `0.75` for a weaker ON. A polarity outside 0 to 1 throws an error that names the line.
 - `x` and `y` must be between 0 and 65535. A malformed data line or an out-of-range
   coordinate throws an error that names the line number.
-- A timestamp that goes backwards throws an error that names the line. This is checked across
-  reads, so it also works with small buffers.
+- If a timestamp goes backwards, the reader reports an error with the line number. It checks
+  timestamps across reads too, including when using a small buffer.
 - A CSV file does not store the sensor size. Pass it to the reader if you know it:
   `io::CSVReader reader(path, core::Resolution{640, 480});`. Then `resolution()` returns it;
   otherwise it returns `std::nullopt`.
@@ -261,15 +264,12 @@ tests/       Catch2 unit tests
 
 Roughly in this order:
 
-1. **Event formats.** An `EventSink` interface, CSV writer, Prophesee DAT reader and writer,
-   and a single `io::open(path)` that picks the reader from the file.
-2. **Hand-made events.** Build event streams in code: synthetic shapes and motion with
-   known ground truth, for testing.
-3. **Video to events.** Decode ordinary video and simulate what an event camera would
+
+1. **Video to events.** Decode ordinary video and simulate what an event camera would
    have recorded, with configurable contrast threshold, refractory period and noise.
-4. **More formats.** NumPy `.npy`, Prophesee RAW (EVT2/EVT3), HDF5, AEDAT4.
-5. **Tools and integrations.** An `ebi` command-line tool (`convert`, `render`, `info`),
-   a settings file, a live viewer, real-time streaming from cameras, and Python bindings.
+2. **More formats.** NumPy `.npy`, Prophesee RAW (EVT2/EVT3), HDF5, AEDAT4.
+3. **Tools and integrations.** An `ebi` command-line tool (`convert`, `render`, `info`),
+   a settings file, real-time streaming from cameras, and Python bindings.
 
 ## License
 

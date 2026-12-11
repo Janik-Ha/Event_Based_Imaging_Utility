@@ -28,7 +28,7 @@ namespace
         return events;
     }
 
-    void require_event(const core::Event &e, std::int64_t t, int x, int y, bool p)
+    void require_event(const core::Event &e, std::int64_t t, int x, int y, float p)
     {
         CHECK(e.timestamp == t);
         CHECK(e.x == x);
@@ -44,9 +44,9 @@ TEST_CASE("CSVReader parses a basic file with a header", "[csv]")
     const auto events = read_all(file.path());
 
     REQUIRE(events.size() == 3);
-    require_event(events[0], 100, 10, 20, true);
-    require_event(events[1], 250, 11, 20, false);
-    require_event(events[2], 400, 12, 21, true);
+    require_event(events[0], 100, 10, 20, 1.0f);
+    require_event(events[1], 250, 11, 20, 0.0f);
+    require_event(events[2], 400, 12, 21, 1.0f);
 }
 
 TEST_CASE("CSVReader skips blank lines, comments and non-numeric lines", "[csv]")
@@ -62,8 +62,8 @@ TEST_CASE("CSVReader skips blank lines, comments and non-numeric lines", "[csv]"
     const auto events = read_all(file.path());
 
     REQUIRE(events.size() == 2);
-    require_event(events[0], 100, 10, 20, true);
-    require_event(events[1], 200, 1, 2, false);
+    require_event(events[0], 100, 10, 20, 1.0f);
+    require_event(events[1], 200, 1, 2, 0.0f);
 }
 
 TEST_CASE("CSVReader accepts whitespace separators, leading spaces and CRLF", "[csv]")
@@ -73,21 +73,34 @@ TEST_CASE("CSVReader accepts whitespace separators, leading spaces and CRLF", "[
     const auto events = read_all(file.path());
 
     REQUIRE(events.size() == 2);
-    require_event(events[0], 100, 10, 20, true);
-    require_event(events[1], 250, 11, 20, false);
+    require_event(events[0], 100, 10, 20, 1.0f);
+    require_event(events[1], 250, 11, 20, 0.0f);
 }
 
-TEST_CASE("CSVReader maps polarity > 0 to ON and anything else to OFF", "[csv]")
+TEST_CASE("CSVReader reads polarity as a strength from 0 to 1", "[csv]")
 {
-    TempFile file("1,0,0,1\n2,0,0,0\n3,0,0,-1\n4,0,0,2\n");
+    TempFile file("1,0,0,1\n2,0,0,0\n3,0,0,0.25\n4,0,0,0.5\n5,0,0,1.0\n6,0,0,0.75\n");
 
     const auto events = read_all(file.path());
 
-    REQUIRE(events.size() == 4);
-    CHECK(events[0].polarity == true);
-    CHECK(events[1].polarity == false);
-    CHECK(events[2].polarity == false);
-    CHECK(events[3].polarity == true);
+    REQUIRE(events.size() == 6);
+    CHECK(events[0].polarity == 1.0f); // plain ON
+    CHECK(events[1].polarity == 0.0f); // plain OFF
+    CHECK(events[2].polarity == 0.25f);
+    CHECK(events[3].polarity == 0.5f);
+    CHECK(events[4].polarity == 1.0f);
+    CHECK(events[5].polarity == 0.75f);
+}
+
+TEST_CASE("CSVReader throws when polarity is not between 0 and 1", "[csv][error]")
+{
+    const std::string bad = GENERATE(as<std::string>{}, "-1", "1.01", "2", "nan", "inf");
+    CAPTURE(bad);
+    // line 1 is fine, line 2 has the bad polarity
+    TempFile file("100,1,1,1\n200,2,2," + bad + "\n");
+
+    REQUIRE_THROWS_WITH(read_all(file.path()),
+                        Catch::Matchers::ContainsSubstring("polarity") && Catch::Matchers::ContainsSubstring("line 2"));
 }
 
 TEST_CASE("CSVReader keeps timestamps beyond 32 bits and negative timestamps", "[csv]")
@@ -108,7 +121,7 @@ TEST_CASE("CSVReader handles a file without a trailing newline", "[csv]")
     const auto events = read_all(file.path());
 
     REQUIRE(events.size() == 2);
-    require_event(events[1], 200, 3, 4, false);
+    require_event(events[1], 200, 3, 4, 0.0f);
 }
 
 TEST_CASE("CSVReader returns no events for an empty file or a header-only file", "[csv]")
@@ -135,7 +148,7 @@ TEST_CASE("CSVReader returns every event in order for any buffer size", "[csv]")
 
     REQUIRE(events.size() == 5);
     for (int i = 1; i <= 5; ++i)
-        require_event(events[static_cast<std::size_t>(i - 1)], i * 100, i, i + 10, true);
+        require_event(events[static_cast<std::size_t>(i - 1)], i * 100, i, i + 10, 1.0f);
 }
 
 TEST_CASE("CSVReader::done() is false until the file has been read", "[csv]")
@@ -160,7 +173,7 @@ TEST_CASE("CSVReader::read with an empty buffer returns 0 and consumes nothing",
 
     std::vector<core::Event> buffer(16);
     REQUIRE(reader.read(buffer) == 1);
-    require_event(buffer[0], 100, 1, 2, true);
+    require_event(buffer[0], 100, 1, 2, 1.0f);
 }
 
 TEST_CASE("CSVReader throws on a malformed data line and reports the line number", "[csv][error]")
@@ -223,4 +236,78 @@ TEST_CASE("CSVReader reports the resolution it was given or none", "[csv]")
     REQUIRE(with_size.resolution().has_value());
     CHECK(with_size.resolution()->width == 640);
     CHECK(with_size.resolution()->height == 480);
+}
+
+// ---- CSVWriter
+
+namespace
+{
+    std::string read_text(const std::filesystem::path &path)
+    {
+        std::ifstream in(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+}
+
+TEST_CASE("CSVWriter writes a header line and one line per event", "[csv][writer]")
+{
+    TempFile file("");
+    const std::vector<core::Event> events = {{100, 10, 20, 1.0f}, {250, 11, 20, 0.0f}};
+
+    io::CSVWriter writer(file.path());
+    writer.write(events);
+    writer.close();
+
+    CHECK(read_text(file.path()) == "timestamp,x,y,polarity\n100,10,20,1\n250,11,20,0\n");
+}
+
+TEST_CASE("CSVWriter output reads back unchanged through CSVReader", "[csv][writer]")
+{
+    TempFile file("");
+    const std::vector<core::Event> events = {
+        {-7, 0, 0, 0.0f}, {0, 65535, 65535, 1.0f}, {5000000000LL, 3, 4, 0.75f}, {5000000000LL, 5, 6, 0.25f}};
+
+    io::CSVWriter writer(file.path());
+    writer.write(std::span<const core::Event>(events).first(2)); // several write() calls
+    writer.write(std::span<const core::Event>(events).subspan(2));
+    writer.close();
+
+    const auto back = read_all(file.path());
+    REQUIRE(back.size() == events.size());
+    for (std::size_t i = 0; i < events.size(); ++i)
+        require_event(back[i], events[i].timestamp, events[i].x, events[i].y, events[i].polarity);
+}
+
+TEST_CASE("CSVWriter rejects a timestamp that goes backwards and writes nothing of that call", "[csv][writer][error]")
+{
+    TempFile file("");
+    io::CSVWriter writer(file.path());
+    const std::vector<core::Event> first = {{100, 1, 1, 1.0f}};
+    const std::vector<core::Event> bad = {{200, 2, 2, 1.0f}, {150, 3, 3, 1.0f}}; // 150 goes back
+    const std::vector<core::Event> after = {{200, 4, 4, 0.0f}};
+
+    writer.write(first);
+    CHECK_THROWS_AS(writer.write(bad), std::invalid_argument);
+    writer.write(after); // still possible: the rejected call did not move the writer on
+    writer.close();
+
+    CHECK(read_text(file.path()) == "timestamp,x,y,polarity\n100,1,1,1\n200,4,4,0\n");
+}
+
+TEST_CASE("CSVWriter refuses to write after close and closing twice is harmless", "[csv][writer][error]")
+{
+    TempFile file("");
+    io::CSVWriter writer(file.path());
+    writer.close();
+    writer.close();
+
+    const std::vector<core::Event> events = {{1, 1, 1, 1.0f}};
+    CHECK_THROWS_AS(writer.write(events), std::logic_error);
+}
+
+TEST_CASE("CSVWriter throws when the file cannot be created", "[csv][writer][error]")
+{
+    const auto path = std::filesystem::temp_directory_path() / "ebi_no_such_dir" / "x.csv";
+
+    CHECK_THROWS_AS(io::CSVWriter(path), std::runtime_error);
 }

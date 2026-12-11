@@ -38,8 +38,8 @@ TEST_CASE("Renderer draws ON and OFF events in their colours at the right pixel"
 {
     const render::Renderer renderer(core::Resolution{5, 4}); // default: white, red ON, blue OFF
     const std::vector<core::Event> events = {
-        {100, 1, 2, true},
-        {200, 4, 0, false},
+        {100, 1, 2, 1.0f},
+        {200, 4, 0, 0.0f},
     };
 
     const core::Image image = renderer.render(events);
@@ -57,7 +57,7 @@ TEST_CASE("Renderer uses the colours from the settings", "[render]")
     settings.on_color = {0, 255, 0};
     settings.off_color = {255, 255, 0};
     const render::Renderer renderer(core::Resolution{2, 1}, settings);
-    const std::vector<core::Event> events = {{1, 0, 0, true}, {2, 1, 0, false}};
+    const std::vector<core::Event> events = {{1, 0, 0, 1.0f}, {2, 1, 0, 0.0f}};
 
     const core::Image image = renderer.render(events);
 
@@ -69,8 +69,8 @@ TEST_CASE("Renderer lets the latest event at a pixel win", "[render]")
 {
     const render::Renderer renderer(core::Resolution{3, 3});
     const std::vector<core::Event> events = {
-        {100, 1, 1, true},
-        {200, 1, 1, false},
+        {100, 1, 1, 1.0f},
+        {200, 1, 1, 0.0f},
     };
 
     const core::Image image = renderer.render(events);
@@ -78,13 +78,29 @@ TEST_CASE("Renderer lets the latest event at a pixel win", "[render]")
     require_pixel(image, 1, 1, {0, 0, 255});
 }
 
+TEST_CASE("Renderer draws polarity above 0.5 as ON and below as OFF and skips 0.5", "[render]")
+{
+    const render::Renderer renderer(core::Resolution{3, 1}); // default: white, red ON, blue OFF
+    const std::vector<core::Event> events = {
+        {1, 0, 0, 0.75f}, // weaker brighter: still ON
+        {2, 1, 0, 0.25f}, // weaker darker: still OFF
+        {3, 2, 0, 0.5f},  // no change: not drawn
+    };
+
+    const core::Image image = renderer.render(events);
+
+    require_pixel(image, 0, 0, {255, 0, 0});
+    require_pixel(image, 1, 0, {0, 0, 255});
+    require_pixel(image, 2, 0, {255, 255, 255});
+}
+
 TEST_CASE("Renderer ignores events outside the resolution", "[render]")
 {
     const render::Renderer renderer(core::Resolution{3, 2});
     const std::vector<core::Event> events = {
-        {1, 3, 0, true},     // x == width
-        {2, 0, 2, true},     // y == height
-        {3, 500, 500, true}, // far outside
+        {1, 3, 0, 1.0f},     // x == width
+        {2, 0, 2, 1.0f},     // y == height
+        {3, 500, 500, 1.0f}, // far outside
     };
 
     const core::Image image = renderer.render(events);

@@ -8,7 +8,7 @@
 namespace
 {
     const std::vector<core::Event> kEvents = {
-        {0, 0, 0, true}, {5, 1, 0, true}, {10, 2, 0, false}, {10, 3, 0, true}, {25, 0, 1, true}};
+        {0, 0, 0, 1.0f}, {5, 1, 0, 1.0f}, {10, 2, 0, 0.0f}, {10, 3, 0, 1.0f}, {25, 0, 1, 1.0f}};
 }
 
 TEST_CASE("time_slice returns the events from t_begin up to but excluding t_end", "[slice]")
@@ -74,14 +74,14 @@ TEST_CASE("is_time_sorted accepts sorted and equal timestamps and rejects decrea
     CHECK(core::is_time_sorted(kEvents)); // kEvents has two events at t = 10
     CHECK(core::is_time_sorted({}));
 
-    const std::vector<core::Event> unsorted = {{10, 0, 0, true}, {5, 0, 0, true}};
+    const std::vector<core::Event> unsorted = {{10, 0, 0, 1.0f}, {5, 0, 0, 1.0f}};
     CHECK_FALSE(core::is_time_sorted(unsorted));
 }
 
 TEST_CASE("FrameBuilder rejects events that are not sorted by timestamp", "[frames][error]")
 {
     const render::FrameBuilder builder(render::Renderer(core::Resolution{2, 2}));
-    const std::vector<core::Event> unsorted = {{10, 0, 0, true}, {5, 1, 1, false}};
+    const std::vector<core::Event> unsorted = {{10, 0, 0, 1.0f}, {5, 1, 1, 0.0f}};
     int calls = 0;
 
     CHECK_THROWS_AS(builder.for_each_frame(unsorted, [&](const core::Image &, std::int64_t)

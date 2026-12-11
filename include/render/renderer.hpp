@@ -25,6 +25,8 @@ namespace render
 
         // Draws the events onto a fresh RGB image. If several events hit the same pixel the
         // latest one in the span wins. Events outside the resolution are ignored.
+        // Only the direction is drawn, not the strength: polarity above 0.5 in on_color,
+        // below 0.5 in off_color, exactly 0.5 (no change) not at all.
         core::Image render(std::span<const core::Event> events) const;
 
     private:

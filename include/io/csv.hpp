@@ -7,12 +7,15 @@
 #include <string>
 
 #include "io/source.hpp"
+#include "io/sink.hpp"
 
 namespace io
 {
     // Reads "timestamp,x,y,polarity" lines (timestamp in integer microseconds).
     // Commas and/or whitespace separate the fields. Blank lines and lines that do not
-    // start with a digit or '-' (headers, comments) are skipped. Polarity > 0 means ON.
+    // start with a digit or '-' (headers, comments) are skipped.
+    // Polarity is a number from 0 to 1 (see core::Event), so 0/1 files work unchanged.
+    // A polarity outside 0..1 throws, like an out-of-range coordinate.
     class CSVReader final : public EventSource
     {
     public:
@@ -36,5 +39,23 @@ namespace io
         bool done_ = false;
         std::optional<core::Resolution> resolution_;
         std::optional<std::int64_t> last_timestamp_;
+    };
+
+    class CSVWriter final : public EventSink
+    {
+    public:
+        explicit CSVWriter(const std::filesystem::path &file_path);
+
+        ~CSVWriter() override;
+
+        void write(std::span<const core::Event> events) override;
+        void close() override;
+
+    private:
+        std::filesystem::path file_path_;
+        std::ofstream out_;
+        std::string text_;
+        std::optional<std::int64_t> last_timestamp_;
+        bool closed_ = false;
     };
 }
