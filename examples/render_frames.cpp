@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "io/csv.hpp"
+#include "io/open.hpp"
 #include "io/png.hpp"
 #include "render/frame_builder.hpp"
 
@@ -13,7 +13,7 @@ int main(int argc, char **argv)
 {
     if (argc != 6)
     {
-        std::cerr << "usage: ebi_render_frames <in.csv> <out_dir> <width> <height> <window_us>\n";
+        std::cerr << "usage: ebi_render_frames <in> <out_dir> <width> <height> <window_us>\n";
         return 1;
     }
     try
@@ -23,8 +23,8 @@ int main(int argc, char **argv)
         render::FrameSettings settings;
         settings.window_us = std::stoll(argv[5]);
 
-        io::CSVReader reader(argv[1]);
-        const std::vector<core::Event> events = io::read_all(reader);
+        const auto reader = io::open_source(argv[1]);
+        const std::vector<core::Event> events = io::read_all(*reader);
 
         const std::filesystem::path out_dir = argv[2];
         std::filesystem::create_directories(out_dir);

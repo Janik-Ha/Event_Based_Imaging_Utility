@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "core/slice.hpp"
-#include "io/csv.hpp"
+#include "io/open.hpp"
 #include "io/png.hpp"
 #include "render/renderer.hpp"
 
@@ -28,7 +28,7 @@ int main(int argc, char **argv)
 {
     if (argc < 5 || argc > 8)
     {
-        std::cerr << "usage: ebi_render_csv <in.csv> <out.png> <width> <height> [t_begin_us t_end_us] "
+        std::cerr << "usage: ebi_render_csv <in> <out.png> <width> <height> [t_begin_us t_end_us] "
                      "[latest|accumulate|decay]\n";
         return 1;
     }
@@ -37,8 +37,8 @@ int main(int argc, char **argv)
         const core::Resolution resolution{static_cast<std::uint16_t>(std::stoi(argv[3])),
                                           static_cast<std::uint16_t>(std::stoi(argv[4]))};
 
-        io::CSVReader reader(argv[1]);
-        const std::vector<core::Event> events = io::read_all(reader);
+        const auto reader = io::open_source(argv[1]);
+        const std::vector<core::Event> events = io::read_all(*reader);
 
         // The reader guarantees the events are sorted by time, which time_slice needs.
         std::span<const core::Event> selected = events;

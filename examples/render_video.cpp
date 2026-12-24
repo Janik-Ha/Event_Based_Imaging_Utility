@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include "io/csv.hpp"
+#include "io/open.hpp"
 #include "render/frame_builder.hpp"
 #include "video/video_writer.hpp"
 
@@ -12,7 +12,7 @@ int main(int argc, char **argv)
 {
     if (argc != 6 && argc != 7)
     {
-        std::cerr << "usage: ebi_render_video <in.csv> <out.mp4> <width> <height> <window_us> [fps]\n";
+        std::cerr << "usage: ebi_render_video <in> <out.mp4> <width> <height> <window_us> [fps]\n";
         return 1;
     }
     try
@@ -29,8 +29,8 @@ int main(int argc, char **argv)
         if (!video::ffmpeg_available(video_settings.ffmpeg))
             throw std::runtime_error("ffmpeg was not found. Install it (winget install Gyan.FFmpeg) and open a new terminal.");
 
-        io::CSVReader reader(argv[1], resolution);
-        const std::vector<core::Event> events = io::read_all(reader);
+        const auto reader = io::open_source(argv[1]);
+        const std::vector<core::Event> events = io::read_all(*reader);
         if (events.empty())
             throw std::runtime_error("the input file contains no events");
 

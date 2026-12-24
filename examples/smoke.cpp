@@ -1,19 +1,19 @@
 #include <iostream>
 #include <vector>
 
-#include "io/csv.hpp"
+#include "io/open.hpp"
 
 int main(int argc, char **argv)
 {
     if (argc < 2)
     {
-        std::cerr << "usage: ebi_smoke <file.csv>\n";
+        std::cerr << "usage: ebi_smoke <file>\n";
         return 1;
     }
     try
     {
-        io::CSVReader reader(argv[1]);
-        const std::vector<core::Event> events = io::read_all(reader);
+        const auto reader = io::open_source(argv[1]);
+        const std::vector<core::Event> events = io::read_all(*reader);
 
         std::cout << events.size() << " events\n";
         if (!events.empty())
