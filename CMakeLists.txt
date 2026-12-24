@@ -7,6 +7,7 @@ add_library(ebi STATIC
     src/io/csv.cpp
     src/io/png.cpp
     src/io/dat.cpp
+    src/io/evt2.cpp
     src/render/renderer.cpp
     src/render/frame_builder.cpp
     src/video/process_pipe.cpp

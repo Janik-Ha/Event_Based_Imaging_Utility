@@ -5,40 +5,58 @@ neuromorphic cameras). It can read event streams, split them into time windows, 
 them into images or videos. I wanted to make it easier to inspect event-camera data without
 needing a large library or extra dependencies.
 
-> **Status: early development.** The core types, CSV input, rendering, time windows, PNG
-> output, and MP4 video export are implemented and have tests. The items in the
+> **Status: early development.** The core types, CSV, DAT and EVT2 files, rendering, time
+> windows, PNG output, and MP4 video export are implemented and have tests. The items in the
 > [Roadmap](#roadmap) are ideas for later and are not available yet. Some interfaces may
 > still change.
 
 ## What an event camera produces
 
-A normal camera sends complete images at a fixed rate. An event camera instead sends a
-message when a pixel's brightness changes. This means a still scene may produce very few
-events, while a moving edge can produce many. Each event has a timestamp in microseconds
-and a pixel location:
+A normal camera sends complete images at a fixed rate. In an event camera every pixel works
+on its own and sends a message when its brightness has changed enough. This means a still
+scene produces very few events (only noise), while a moving edge produces many.
+
+"Enough" is measured on a logarithmic scale. A pixel remembers the brightness `I_last` from
+its last event and fires again when
+
+```text
+|log(I) - log(I_last)| >= C
+```
+
+where `C` is the contrast threshold, often around 0.2 to 0.3. The logarithm means that the
+relative change counts, so the camera works in dim and bright scenes alike. After an event the pixel is blind for a short time, called the refractory period.
+
+Each event has a timestamp in microseconds, a pixel location, and a direction:
 
 | Field       | Type      | Meaning                                         |
 |-------------|-----------|-------------------------------------------------|
 | `timestamp` | `int64_t` | microseconds                                    |
 | `x`, `y`    | `uint16_t`| pixel position, origin top-left                 |
-| `polarity`  | `float`   | `0` = strongest darker (OFF), `0.5` = no change, `1` = strongest brighter (ON) |
+| `polarity`  | `float`   | `1` = brighter (ON), `0` = darker (OFF)         |
+
+An event does not say how strong the change was. A bigger change gives **more events** from
+the same pixel, not a stronger one. As an extension for simulated or processed data, this
+library also accepts polarities between 0 and 1: `0.5` means no change, and values further
+from `0.5` mean a stronger one. Real cameras never produce these values, and the camera file
+formats cannot store them.
 
 ## Features
 
 | Area      | Available now                                                         |
 |-----------|-----------------------------------------------------------------------|
-| Input     | CSV reader behind a common `io::EventSource` interface                |
+| Input     | CSV, Prophesee DAT and Prophesee RAW (EVT2), all behind `io::EventSource` |
+| Output    | The same three formats, all behind `io::EventSink`                    |
 | Time      | `core::time_slice` (binary search), fixed or overlapping time windows |
-| Rendering | Events to RGB image, configurable background / ON / OFF colours       |
-| Output    | PNG (gray or RGB, no external library)                                |
+| Rendering | Events to RGB image: latest event, net change or fading; configurable colours |
+| Images    | PNG (gray or RGB, no external library)                                |
 | Video     | MP4 / MKV / MOV via ffmpeg (H.264, `yuv420p`), optional at runtime    |
 | Tests     | Catch2 unit tests for every module; ffmpeg tests skip if it is missing |
 
 ## Requirements
 
 - CMake 3.21 or newer
-- A C++20 compiler. Tested with MinGW-w64 GCC 13.2 on Windows 11; MSVC and Linux GCC/Clang
-  are expected to work but have not been tested yet.
+- A C++20 compiler. Tested with MinGW-w64 GCC 13.2 on Windows 11 and GCC 13.3 on Ubuntu
+  24.04; MSVC and Clang are expected to work but have not been tested yet.
 - [Ninja](https://ninja-build.org/) (recommended, any CMake generator works)
 - Internet access on the first configure: the tests download
   [Catch2](https://github.com/catchorg/Catch2) v3.7.1 through CMake `FetchContent`.
@@ -83,9 +101,11 @@ Build first, then from the repository root:
 
 ### 2. Generate test data
 
-`make_dot_csv.py` creates data for a disc moving along a sine-shaped path on a 160 × 120
-sensor. Pixels the disc moves onto produce ON events, and pixels it leaves produce OFF
-events. There is already a generated copy in `examples/dot.csv`.
+`make_dot_csv.py` simulates a bright disc on a dark background, moving along a sine-shaped
+path on a 160 × 120 sensor. Pixels the disc moves onto produce ON events, and pixels it leaves
+produce OFF events. The script uses the pixel rule from above, with slightly different
+thresholds per pixel, a refractory period and some noise. The constants at the top of the
+script change all of these. There is already a generated copy in `examples/dot.csv`.
 
 ```sh
 python examples/make_dot_csv.py > examples/dot.csv
@@ -94,13 +114,15 @@ python examples/make_dot_csv.py > examples/dot.csv
 ### 3. Render events into one PNG
 
 ```sh
-# usage: ebi_render_csv <in.csv> <out.png> <width> <height> [t_begin_us t_end_us]
+# usage: ebi_render_csv <in.csv> <out.png> <width> <height> [t_begin_us t_end_us] [latest|accumulate|decay]
 ./build/ebi_render_csv examples/dot.csv all.png 160 120
 ./build/ebi_render_csv examples/dot.csv window.png 160 120 60000 64000
+./build/ebi_render_csv examples/dot.csv fading.png 160 120 40000 64000 decay
 ```
 
 The first image shows the dot's full path. The second shows a 4 ms time window, where you
-can see a ring with a red leading edge and a blue trailing edge.
+can see a ring with a red leading edge and a blue trailing edge. The third shows a longer
+window in which older events fade out. See [Render modes](#concepts) for the last argument.
 
 ### 4. Render a sequence of frames
 
@@ -188,6 +210,27 @@ Keep reading until `done()` is true rather than stopping when one call returns z
 buffer is provided by the caller, so this interface does not allocate a new buffer for each
 read. For finite sources such as files, `io::read_all(source)` handles the loop for you.
 
+**Writing events.** Each output format uses the `io::EventSink` interface with `write(events)`
+and `close()`. `io::copy_events(source, sink)` converts one file into another:
+
+```cpp
+io::DATReader source("recording.dat");
+io::CSVWriter sink("recording.csv");
+io::copy_events(source, sink);
+```
+
+If an event cannot be stored in the format, `write` throws `std::invalid_argument` and writes
+nothing of that call.
+
+**Render modes.** An image has one colour per pixel, but a pixel can have many events in one
+time window. `RenderSettings::mode` decides what happens then:
+
+| Mode         | Colour of a pixel                                                        |
+|--------------|--------------------------------------------------------------------------|
+| `latest`     | ON or OFF colour of its last event (default)                             |
+| `accumulate` | Number of ON events minus number of OFF events: the net brightness change. Full colour at `full_scale` events. |
+| `decay`      | Colour of its last event, fading with the event's age. `decay_us` sets how fast. |
+
 **Writing video.** `video::VideoWriter` sends `core::Image` frames to ffmpeg through a pipe.
 It works with images, so you can use it with frames made from events or another source:
 
@@ -218,8 +261,9 @@ When `step_us < window_us`, the frames overlap, which can make playback smoother
 frame.
 
 **Events must be sorted by timestamp.** `time_slice` and `FrameBuilder` rely on events being
-in time order. `FrameBuilder` throws `std::invalid_argument` for unsorted input, and
-`io::CSVReader` reports the line where it finds a timestamp that goes backwards. Equal
+in time order. `FrameBuilder` throws `std::invalid_argument` for unsorted input,
+`io::CSVReader` reports the line where it finds a timestamp that goes backwards, and
+`io::EVT2Reader` reports the two timestamps. Equal
 timestamps are okay because a camera can produce several events in the same microsecond.
 
 ## CSV format
@@ -247,12 +291,32 @@ timestamp,x,y,polarity
   `io::CSVReader reader(path, core::Resolution{640, 480});`. Then `resolution()` returns it;
   otherwise it returns `std::nullopt`.
 
+## Prophesee formats
+
+Both formats are binary and store only ON or OFF. When writing, a polarity above 0.5 becomes
+ON, below 0.5 becomes OFF, and exactly 0.5 is rejected.
+
+|                      | [DAT](https://docs.prophesee.ai/stable/data/file_formats/dat.html) | [RAW with EVT2](https://docs.prophesee.ai/stable/data/encoding_formats/evt2.html) |
+|----------------------|---------------------------------|--------------------------------------------|
+| Classes              | `io::DATReader`, `io::DATWriter` | `io::EVT2Reader`, `io::EVT2Writer`        |
+| Size of an event     | 8 bytes                         | 4 bytes, plus 4 whenever the upper time bits change |
+| Largest `x` and `y`  | 16383                           | 2047                                       |
+| Timestamp wraps after | 2^32 µs (about 72 minutes)     | 2^34 µs (about 4 h 46 min)                 |
+
+The readers undo the wrapping, so timestamps keep growing in long recordings. A DAT file has
+no other sign of a wrap than a timestamp that goes backwards, so `DATReader` cannot tell a wrap
+from events that are out of order.
+
+A `.raw` file can also contain EVT 2.1 or EVT 3.0. `EVT2Reader` reports these as unsupported.
+It skips external trigger events.
+
 ## Project layout
 
 ```text
 include/
   core/      Event, Resolution, Image, time_slice, is_time_sorted
-  io/        EventSource interface, read_all, CSV reader, PNG writer
+  io/        EventSource and EventSink interfaces, read_all, copy_events,
+             CSV / DAT / EVT2 readers and writers, PNG writer
   render/    Renderer (events -> image), FrameBuilder (time windows)
   video/     ProcessPipe (talks to ffmpeg), VideoWriter (frames -> MP4)
 src/         implementations, same structure as include/
@@ -267,7 +331,7 @@ Roughly in this order:
 
 1. **Video to events.** Decode ordinary video and simulate what an event camera would
    have recorded, with configurable contrast threshold, refractory period and noise.
-2. **More formats.** NumPy `.npy`, Prophesee RAW (EVT2/EVT3), HDF5, AEDAT4.
+2. **More formats.** NumPy `.npy`, Prophesee RAW with EVT3, HDF5, AEDAT4.
 3. **Tools and integrations.** An `ebi` command-line tool (`convert`, `render`, `info`),
    a settings file, real-time streaming from cameras, and Python bindings.
 

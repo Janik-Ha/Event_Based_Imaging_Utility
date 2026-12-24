@@ -26,8 +26,8 @@ namespace render
         const std::int64_t last = events.back().timestamp;
         for (std::int64_t begin = events.front().timestamp; begin <= last; begin += settings_.step_us)
         {
-            const auto window = core::time_slice(events, begin, begin + settings_.window_us);
-            callback(renderer_.render(window), begin);
+            const std::int64_t end = begin + settings_.window_us;
+            callback(renderer_.render(core::time_slice(events, begin, end), end), begin);
         }
     }
 }

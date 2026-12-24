@@ -4,6 +4,8 @@
 #include <stdexcept>
 
 #ifndef _WIN32
+#include <csignal>
+#include <pthread.h>
 #include <sys/wait.h>
 #endif
 
@@ -33,6 +35,46 @@ namespace video
             return (status != -1 && WIFEXITED(status)) ? WEXITSTATUS(status) : -1;
 #endif
         }
+
+        class SigpipeGuard
+        {
+#ifndef _WIN32
+        public:
+            SigpipeGuard()
+            {
+                sigemptyset(&sigpipe_);
+                sigaddset(&sigpipe_, SIGPIPE);
+                was_pending_ = is_pending();
+                pthread_sigmask(SIG_BLOCK, &sigpipe_, &old_mask_);
+            }
+
+            ~SigpipeGuard()
+            {
+                if (!was_pending_ && is_pending())
+                {
+                    int signal = 0;
+                    sigwait(&sigpipe_, &signal);
+                }
+                pthread_sigmask(SIG_SETMASK, &old_mask_, nullptr);
+            }
+
+            SigpipeGuard(const SigpipeGuard &) = delete;
+            SigpipeGuard &operator=(const SigpipeGuard &) = delete;
+
+        private:
+            static bool is_pending()
+            {
+                sigset_t pending;
+                sigemptyset(&pending);
+                sigpending(&pending);
+                return sigismember(&pending, SIGPIPE) == 1;
+            }
+
+            sigset_t sigpipe_;
+            sigset_t old_mask_;
+            bool was_pending_ = false;
+#endif
+        };
     }
 
     std::string quote_arg(const std::string &arg)
@@ -93,6 +135,7 @@ namespace video
     {
         if (!pipe_)
             throw std::runtime_error("ProcessPipe: write after close");
+        [[maybe_unused]] const SigpipeGuard guard{};
         const std::size_t written = std::fwrite(data, 1, size, pipe_);
         if (written != size)
             throw std::runtime_error("ProcessPipe: the process stopped reading its input");
@@ -105,6 +148,7 @@ namespace video
 
         std::FILE *pipe = pipe_;
         pipe_ = nullptr; // mark as closed first, so a second call returns early
+        [[maybe_unused]] const SigpipeGuard guard{};
 #ifdef _WIN32
         exit_code_ = exit_code_from(_pclose(pipe));
 #else

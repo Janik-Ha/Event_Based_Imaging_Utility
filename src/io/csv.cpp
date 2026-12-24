@@ -34,6 +34,14 @@ namespace io
             return true;
         }
 
+        template <typename T>
+        void append_number(std::string &text, T value)
+        {
+            char digits[32];
+            const auto result = std::to_chars(digits, digits + sizeof(digits), value);
+            text.append(digits, result.ptr);
+        }
+
         bool parse_line(std::string_view line, core::Event &e, std::size_t line_number)
         {
             while (!line.empty() && is_space(line.front()))
@@ -89,5 +97,65 @@ namespace io
         if (in_.eof() || !in_)
             done_ = true;
         return count;
+    }
+
+    CSVWriter::CSVWriter(const std::filesystem::path &file_path)
+        : file_path_(file_path), out_(file_path, std::ios::binary)
+    {
+        if (!out_)
+            throw std::runtime_error("CSV: failed to create file " + file_path.string());
+        out_ << "timestamp,x,y,polarity\n";
+    }
+
+    CSVWriter::~CSVWriter()
+    {
+        try
+        {
+            close();
+        }
+        catch (...)
+        {
+        }
+    }
+
+    void CSVWriter::write(std::span<const core::Event> events)
+    {
+        if (closed_)
+            throw std::logic_error("CSV: write after close");
+
+        text_.clear();
+        std::optional<std::int64_t> last = last_timestamp_;
+        for (const core::Event &e : events)
+        {
+            if (last && e.timestamp < *last)
+                throw std::invalid_argument("CSV: timestamp goes backwards (" + std::to_string(e.timestamp) +
+                                            " after " + std::to_string(*last) + ")");
+            if (!(e.polarity >= 0.0f && e.polarity <= 1.0f))
+                throw std::invalid_argument("CSV: polarity must be between 0 and 1");
+            last = e.timestamp;
+
+            append_number(text_, e.timestamp);
+            text_ += ',';
+            append_number(text_, e.x);
+            text_ += ',';
+            append_number(text_, e.y);
+            text_ += ',';
+            append_number(text_, e.polarity);
+            text_ += '\n';
+        }
+        out_.write(text_.data(), static_cast<std::streamsize>(text_.size()));
+        if (!out_)
+            throw std::runtime_error("CSV: writing failed: " + file_path_.string());
+        last_timestamp_ = last;
+    }
+
+    void CSVWriter::close()
+    {
+        if (closed_)
+            return;
+        closed_ = true;
+        out_.close();
+        if (!out_)
+            throw std::runtime_error("CSV: writing failed: " + file_path_.string());
     }
 }

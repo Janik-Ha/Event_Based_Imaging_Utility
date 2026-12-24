@@ -97,3 +97,20 @@ TEST_CASE("FrameBuilder reports its step and defaults it to the window", "[frame
     CHECK(render::FrameBuilder(renderer, {10000, 0}).step_us() == 10000);
     CHECK(render::FrameBuilder(renderer, {10000, 2500}).step_us() == 2500);
 }
+
+TEST_CASE("FrameBuilder measures the age of events from the end of each window", "[frames]")
+{
+    render::RenderSettings settings;
+    settings.background = {0, 0, 0};
+    settings.on_color = {200, 0, 0};
+    settings.mode = render::RenderMode::decay;
+    settings.decay_us = 1000;
+    const render::FrameBuilder builder(render::Renderer(core::Resolution{1, 1}, settings), {1000, 0});
+    const std::vector<core::Event> events = {{0, 0, 0, 1.0f}, {1500, 0, 0, 1.0f}};
+
+    std::vector<int> red;
+    builder.for_each_frame(events, [&](const core::Image &image, std::int64_t)
+                           { red.push_back(image.data[0]); });
+
+    CHECK(red == std::vector<int>{74, 121});
+}

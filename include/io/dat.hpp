@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "core/event.hpp"
+#include "io/sink.hpp"
 #include "io/source.hpp"
 
 namespace io
@@ -27,20 +28,20 @@ namespace io
     // The writer enforces exactly that, so every file it writes reads back correctly.
 
     constexpr std::int64_t DAT_TIMESTAMP_WRAP = 0x100000000; // 2^32
-    constexpr std::uint16_t MaxCoordinate = 16383;           // 2^14 - 1
+    constexpr std::uint16_t DAT_MAX_COORDINATE = 16383;      // 2^14 - 1
 
-    class DATREader final : public EventSource
+    class DATReader final : public EventSource
     {
     public:
-        explicit DATREader(const std::filesystem::path &path);
+        explicit DATReader(const std::filesystem::path &path);
 
         std::size_t read(std::span<core::Event> out) override;
-        bool done() const override;
+        bool done() const override
         {
             return done_;
         }
 
-        std::optional<core::Resolution> resolution() const override;
+        std::optional<core::Resolution> resolution() const override
         {
             return resolution_;
         }
@@ -50,14 +51,15 @@ namespace io
         std::vector<std::uint8_t> bytes_;
         std::optional<core::Resolution> resolution_;
         std::uint32_t last_timestamp_ = 0;
-        std::uint64_t warps = 0;
+        std::uint64_t warps_ = 0;
         bool done_ = false;
     };
 
     class DATWriter final : public EventSink
     {
     public:
-        explicit DATWriter(const std::filesystem::path &path, const core::Resolution &resolution);
+        explicit DATWriter(const std::filesystem::path &path,
+                           std::optional<core::Resolution> resolution = std::nullopt);
         ~DATWriter() override;
         void write(std::span<const core::Event> events) override;
         void close() override;
@@ -70,3 +72,4 @@ namespace io
         std::optional<std::int64_t> last_timestamp_;
         bool closed_ = false;
     };
+}

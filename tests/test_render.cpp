@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <span>
+#include <stdexcept>
 #include <vector>
 
 #include "render/renderer.hpp"
@@ -108,4 +109,72 @@ TEST_CASE("Renderer ignores events outside the resolution", "[render]")
     for (int y = 0; y < 2; ++y)
         for (int x = 0; x < 3; ++x)
             require_pixel(image, x, y, {255, 255, 255});
+}
+
+TEST_CASE("Renderer in accumulate mode shows the net number of events", "[render]")
+{
+    render::RenderSettings settings;
+    settings.background = {0, 0, 0};
+    settings.on_color = {200, 0, 0};
+    settings.off_color = {0, 0, 200};
+    settings.mode = render::RenderMode::accumulate;
+    settings.full_scale = 4.0f;
+    const render::Renderer renderer(core::Resolution{6, 1}, settings);
+    const std::vector<core::Event> events = {
+        {1, 0, 0, 1.0f},
+        {2, 1, 0, 1.0f},
+        {2, 1, 0, 1.0f},
+        {2, 1, 0, 1.0f},
+        {3, 2, 0, 1.0f},
+        {3, 2, 0, 0.0f},
+        {4, 3, 0, 0.0f},
+        {4, 3, 0, 0.0f},
+        {5, 4, 0, 1.0f},
+        {5, 4, 0, 1.0f},
+        {5, 4, 0, 1.0f},
+        {5, 4, 0, 1.0f},
+        {5, 4, 0, 1.0f},
+        {6, 5, 0, 0.75f},
+    };
+
+    const core::Image image = renderer.render(events);
+
+    require_pixel(image, 0, 0, {50, 0, 0});
+    require_pixel(image, 1, 0, {150, 0, 0});
+    require_pixel(image, 2, 0, {0, 0, 0});
+    require_pixel(image, 3, 0, {0, 0, 100});
+    require_pixel(image, 4, 0, {200, 0, 0});
+    require_pixel(image, 5, 0, {25, 0, 0});
+}
+
+TEST_CASE("Renderer in decay mode fades events with their age", "[render]")
+{
+    render::RenderSettings settings;
+    settings.background = {0, 0, 0};
+    settings.on_color = {200, 0, 0};
+    settings.off_color = {0, 0, 200};
+    settings.mode = render::RenderMode::decay;
+    settings.decay_us = 1000;
+    const render::Renderer renderer(core::Resolution{3, 1}, settings);
+    const std::vector<core::Event> events = {{0, 0, 0, 1.0f}, {0, 1, 0, 1.0f}, {1000, 1, 0, 0.0f}};
+
+    const core::Image at_last_event = renderer.render(events);
+    require_pixel(at_last_event, 0, 0, {74, 0, 0});
+    require_pixel(at_last_event, 1, 0, {0, 0, 200});
+    require_pixel(at_last_event, 2, 0, {0, 0, 0});
+
+    const core::Image later = renderer.render(events, 2000);
+    require_pixel(later, 0, 0, {27, 0, 0});
+    require_pixel(later, 1, 0, {0, 0, 74});
+}
+
+TEST_CASE("Renderer rejects settings that are not positive", "[render][error]")
+{
+    render::RenderSettings no_scale;
+    no_scale.full_scale = 0.0f;
+    CHECK_THROWS_AS(render::Renderer(core::Resolution{1, 1}, no_scale), std::invalid_argument);
+
+    render::RenderSettings no_decay;
+    no_decay.decay_us = 0;
+    CHECK_THROWS_AS(render::Renderer(core::Resolution{1, 1}, no_decay), std::invalid_argument);
 }
