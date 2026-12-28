@@ -51,7 +51,7 @@ formats cannot store them.
 | Rendering | Events to RGB image: latest event, net change or fading; configurable colours |
 | Images    | PNG (gray or RGB, no external library)                                |
 | Video     | MP4 / MKV / MOV via ffmpeg (H.264, `yuv420p`), optional at runtime    |
-| Simulation | Ordinary video to events, with contrast threshold, refractory period and noise |
+| Simulation | Ordinary video to events, with contrast threshold, refractory period and noise; as a file or live in a window |
 | Tests     | Catch2 unit tests for every module; ffmpeg tests skip if it is missing |
 
 ## Requirements
@@ -64,9 +64,9 @@ formats cannot store them.
   [Catch2](https://github.com/catchorg/Catch2) v3.7.1 through CMake `FetchContent`.
 - Optional: Python 3, to generate the moving-dot sample data.
 - Optional: [ffmpeg](https://ffmpeg.org/) with `ffprobe`, to read and write videos. The build
-  does not need it; only `ebi_render_video`, `ebi_video_to_events` and the video tests use it at
-  runtime. On Ubuntu: `sudo apt install ffmpeg`. On Windows: `winget install Gyan.FFmpeg`, then
-  open a new terminal and check `ffmpeg -version`.
+  does not need it; only `ebi_render_video`, `ebi_video_to_events`, `ebi_live` and the video
+  tests use it at runtime. On Ubuntu: `sudo apt install ffmpeg`. On Windows:
+  `winget install Gyan.FFmpeg`, then open a new terminal and check `ffmpeg -version`.
 
 The library itself does not need any third-party libraries.
 
@@ -180,6 +180,40 @@ programs from the steps above read all three as well. A lower threshold gives mo
 Between two frames the brightness is assumed to change evenly, so the time of an event is an
 estimate. Videos with a high frame rate (100 fps or more) give more realistic events. The
 timestamps follow the playback speed of the file, so a slow-motion clip gives slow events.
+
+### 7. Convert between file formats
+
+```sh
+# usage: ebi_convert <in> <out> [width height]
+./build/ebi_convert square.raw square.csv
+# 90555 events written to square.csv
+
+./build/ebi_convert examples/dot.csv dot.raw 160 120
+# 13229 events written to dot.raw
+```
+
+The file extensions select the formats. A CSV file does not store the image size, so give the
+width and height when you convert one to `.dat` or `.raw`. A `.raw` output is always EVT2, so
+this also turns an EVT3 recording into EVT2. Only the events are copied, not trigger signals or
+the camera details in the header.
+
+### 8. Watch the events of a video live
+
+```sh
+# a test video: a white square swinging around for 10 seconds
+ffmpeg -f lavfi -i "color=gray:s=320x240:r=100:d=10" -f lavfi -i "color=white:s=40x40:r=100:d=10" -filter_complex "[0][1]overlay=x=140+120*sin(3*t):y=100+60*cos(2*t)" swing.mp4
+
+# usage: ebi_live <in.mp4> [threshold]
+./build/ebi_live swing.mp4
+# 1000 frames, 1113541 events, 9.99 s of video shown in 9.99758 s
+```
+
+The video takes the place of a camera: it plays at normal speed, and a window shows its events as
+they are simulated. Older events fade out within 30 ms. Press `q` in the window or close it to
+stop; ffmpeg may then print a few harmless "Broken pipe" lines.
+
+The last line of output tells you whether your computer kept up. If showing the video took longer
+than the video itself, use a smaller one. The window is `ffplay`, which is part of ffmpeg.
 
 ## Using the library
 
@@ -385,17 +419,11 @@ include/
   video/     ProcessPipe (talks to ffmpeg), VideoWriter (frames -> MP4),
              VideoReader (video -> gray frames)
 src/         implementations, same structure as include/
-examples/    small programs (reading, rendering, video to events) and sample data
+examples/    small programs (rendering, converting, video to events, live view) and sample data
 tests/       Catch2 unit tests
 ```
 
-## Roadmap
 
-Roughly in this order:
-
-1. **More formats.** NumPy `.npy`, writing EVT3, HDF5, AEDAT4.
-2. **Tools and integrations.** An `ebi` command-line tool (`convert`, `render`, `info`),
-   a settings file, real-time streaming from cameras, and Python bindings.
 
 ## License
 

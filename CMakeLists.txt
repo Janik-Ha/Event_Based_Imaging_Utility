@@ -42,6 +42,12 @@ target_link_libraries(ebi_render_video PRIVATE ebi::ebi)
 add_executable(ebi_video_to_events examples/video_to_events.cpp)
 target_link_libraries(ebi_video_to_events PRIVATE ebi::ebi)
 
+add_executable(ebi_convert examples/convert.cpp)
+target_link_libraries(ebi_convert PRIVATE ebi::ebi)
+
+add_executable(ebi_live examples/live.cpp)
+target_link_libraries(ebi_live PRIVATE ebi::ebi)
+
 option(EBI_BUILD_TESTS "Build the unit tests" ON)
 if(EBI_BUILD_TESTS)
     enable_testing()
