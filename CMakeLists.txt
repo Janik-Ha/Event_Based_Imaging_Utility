@@ -11,8 +11,10 @@ add_library(ebi STATIC
     src/io/open.cpp
     src/render/renderer.cpp
     src/render/frame_builder.cpp
+    src/sim/event_simulator.cpp
     src/video/process_pipe.cpp
     src/video/video_writer.cpp
+    src/video/video_reader.cpp
 )
 add_library(ebi::ebi ALIAS ebi)
 target_include_directories(ebi PUBLIC include)
@@ -35,6 +37,9 @@ target_link_libraries(ebi_render_frames PRIVATE ebi::ebi)
 
 add_executable(ebi_render_video examples/render_video.cpp)
 target_link_libraries(ebi_render_video PRIVATE ebi::ebi)
+
+add_executable(ebi_video_to_events examples/video_to_events.cpp)
+target_link_libraries(ebi_video_to_events PRIVATE ebi::ebi)
 
 option(EBI_BUILD_TESTS "Build the unit tests" ON)
 if(EBI_BUILD_TESTS)

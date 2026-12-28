@@ -17,6 +17,8 @@ add_executable(ebi_tests
     test_dat.cpp
     test_evt2.cpp
     test_open.cpp
+    test_simulator.cpp
+    test_video_reader.cpp
 )
 target_link_libraries(ebi_tests PRIVATE ebi::ebi Catch2::Catch2WithMain)
 

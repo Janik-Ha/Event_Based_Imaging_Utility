@@ -30,4 +30,25 @@ namespace io
             throw std::invalid_argument("Unknown file extension: " + ext);
         }
     }
+
+    std::unique_ptr<EventSink> open_sink(const std::filesystem::path &path, const core::Resolution &resolution)
+    {
+        const std::string ext = path.extension().string();
+        if (ext == ".dat")
+        {
+            return std::make_unique<DATWriter>(path, resolution);
+        }
+        else if (ext == ".raw")
+        {
+            return std::make_unique<EVT2Writer>(path, resolution);
+        }
+        else if (ext == ".csv")
+        {
+            return std::make_unique<CSVWriter>(path);
+        }
+        else
+        {
+            throw std::invalid_argument("Unknown file extension: " + ext);
+        }
+    }
 }

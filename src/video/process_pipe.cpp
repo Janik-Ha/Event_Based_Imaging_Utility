@@ -113,14 +113,14 @@ namespace video
         return exit_code_from(std::system(for_shell(full).c_str()));
     }
 
-    ProcessPipe::ProcessPipe(const std::string &commands)
+    ProcessPipe::ProcessPipe(const std::string &commands, PipeMode mode)
     {
 #ifdef _WIN32
         // "wb" = write, binary. In text mode Windows would insert a 0x0D byte before every
         // 0x0A byte, which corrupts pixel data.
-        pipe_ = _popen(for_shell(commands).c_str(), "wb");
+        pipe_ = _popen(for_shell(commands).c_str(), mode == PipeMode::read ? "rb" : "wb");
 #else
-        pipe_ = popen(for_shell(commands).c_str(), "w");
+        pipe_ = popen(for_shell(commands).c_str(), mode == PipeMode::read ? "r" : "w");
 #endif
         if (!pipe_)
             throw std::runtime_error("ProcessPipe: failed to open pipe");
@@ -139,6 +139,14 @@ namespace video
         const std::size_t written = std::fwrite(data, 1, size, pipe_);
         if (written != size)
             throw std::runtime_error("ProcessPipe: the process stopped reading its input");
+    }
+
+    std::size_t ProcessPipe::read(void *data, std::size_t size)
+    {
+        if (!pipe_)
+            return 0;
+        return std::fread(data, 1, size, pipe_);
+    
     }
 
     int ProcessPipe::close()
