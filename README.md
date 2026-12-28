@@ -6,10 +6,10 @@ them into images or videos. It can also turn an ordinary video into simulated ev
 to make it easier to inspect event-camera data without needing a large library or extra
 dependencies.
 
-> **Status: early development.** The core types, CSV, DAT and EVT2 files, rendering, time
-> windows, PNG output, MP4 video export, and simulating events from video are implemented and
-> have tests. The items in the [Roadmap](#roadmap) are ideas for later and are not available
-> yet. Some interfaces may still change.
+> **Status: early development.** The core types, CSV, DAT, EVT2 and EVT3 files,
+> rendering, time windows, PNG output, MP4 video export, and simulating events from video are
+> implemented and have tests. The items in the [Roadmap](#roadmap) are ideas for later and are
+> not available yet. Some interfaces may still change.
 
 ## What an event camera produces
 
@@ -45,8 +45,8 @@ formats cannot store them.
 
 | Area      | Available now                                                         |
 |-----------|-----------------------------------------------------------------------|
-| Input     | CSV, Prophesee DAT and Prophesee RAW (EVT2), all behind `io::EventSource` |
-| Output    | The same three formats, all behind `io::EventSink`                    |
+| Input     | CSV, Prophesee DAT and Prophesee RAW (EVT2 and EVT3), all behind `io::EventSource` |
+| Output    | CSV, Prophesee DAT and Prophesee RAW (EVT2), all behind `io::EventSink` |
 | Time      | `core::time_slice` (binary search), fixed or overlapping time windows |
 | Rendering | Events to RGB image: latest event, net change or fading; configurable colours |
 | Images    | PNG (gray or RGB, no external library)                                |
@@ -249,7 +249,8 @@ nothing of that call.
 
 **Choosing the format by file extension.** `io::open_source(path)` and
 `io::open_sink(path, resolution)` pick the reader or writer for `.csv`, `.dat` and `.raw`. Any
-other extension throws `std::invalid_argument`.
+other extension throws `std::invalid_argument`. For a `.raw` file, `open_source` reads the header
+to choose between EVT2 and EVT3; `open_sink` always writes EVT2.
 
 **Render modes.** An image has one colour per pixel, but a pixel can have many events in one
 time window. `RenderSettings::mode` decides what happens then:
@@ -319,8 +320,8 @@ frame.
 **Events must be sorted by timestamp.** `time_slice` and `FrameBuilder` rely on events being
 in time order. `FrameBuilder` throws `std::invalid_argument` for unsorted input,
 `io::CSVReader` reports the line where it finds a timestamp that goes backwards, and
-`io::EVT2Reader` reports the two timestamps. Equal
-timestamps are okay because a camera can produce several events in the same microsecond.
+`io::EVT2Reader` and `io::EVT3Reader` report the two timestamps. Equal timestamps are okay
+because a camera can produce several events in the same microsecond.
 
 ## CSV format
 
@@ -349,22 +350,27 @@ timestamp,x,y,polarity
 
 ## Prophesee formats
 
-Both formats are binary and store only ON or OFF. When writing, a polarity above 0.5 becomes
+These formats are binary and store only ON or OFF. When writing, a polarity above 0.5 becomes
 ON, below 0.5 becomes OFF, and exactly 0.5 is rejected.
 
-|                      | [DAT](https://docs.prophesee.ai/stable/data/file_formats/dat.html) | [RAW with EVT2](https://docs.prophesee.ai/stable/data/encoding_formats/evt2.html) |
-|----------------------|---------------------------------|--------------------------------------------|
-| Classes              | `io::DATReader`, `io::DATWriter` | `io::EVT2Reader`, `io::EVT2Writer`        |
-| Size of an event     | 8 bytes                         | 4 bytes, plus 4 whenever the upper time bits change |
-| Largest `x` and `y`  | 16383                           | 2047                                       |
-| Timestamp wraps after | 2^32 µs (about 72 minutes)     | 2^34 µs (about 4 h 46 min)                 |
+|                      | [DAT](https://docs.prophesee.ai/stable/data/file_formats/dat.html) | [RAW with EVT2](https://docs.prophesee.ai/stable/data/encoding_formats/evt2.html) | [RAW with EVT3](https://docs.prophesee.ai/stable/data/encoding_formats/evt3.html) |
+|----------------------|---------------------------------|--------------------------------------------|---------------------------|
+| Classes              | `io::DATReader`, `io::DATWriter` | `io::EVT2Reader`, `io::EVT2Writer`        | `io::EVT3Reader` (reading only) |
+| Size of an event     | 8 bytes                         | 4 bytes, plus 4 whenever the upper time bits change | varies: 2-byte words that store only what has changed |
+| Largest `x` and `y`  | 16383                           | 2047                                       | 2047                      |
+| Timestamp wraps after | 2^32 µs (about 72 minutes)     | 2^34 µs (about 4 h 46 min)                 | 2^24 µs (about 16.8 s)    |
 
 The readers undo the wrapping, so timestamps keep growing in long recordings. A DAT file has
 no other sign of a wrap than a timestamp that goes backwards, so `DATReader` cannot tell a wrap
 from events that are out of order.
 
-A `.raw` file can also contain EVT 2.1 or EVT 3.0. `EVT2Reader` reports these as unsupported.
-It skips external trigger events.
+In EVT3 a time or row applies to all following events until it changes, and one word can hold
+up to 12 neighbouring pixels with the same polarity. That saves the most space when many
+neighbouring pixels fire at the same time. A recording can start in the middle of the stream, so
+`EVT3Reader` skips events until it knows the time and the row.
+
+A `.raw` file can also contain EVT 2.1, which is reported as unsupported. The RAW readers skip
+external trigger events.
 
 ## Project layout
 
@@ -373,7 +379,7 @@ include/
   core/      Event, Resolution, Image, time_slice, is_time_sorted
   io/        EventSource and EventSink interfaces, read_all, copy_events,
              open_source and open_sink, CSV / DAT / EVT2 readers and writers,
-             PNG writer
+             EVT3 reader, PNG writer
   render/    Renderer (events -> image), FrameBuilder (time windows)
   sim/       EventSimulator (gray frames -> events)
   video/     ProcessPipe (talks to ffmpeg), VideoWriter (frames -> MP4),
@@ -387,7 +393,7 @@ tests/       Catch2 unit tests
 
 Roughly in this order:
 
-1. **More formats.** NumPy `.npy`, Prophesee RAW with EVT3, HDF5, AEDAT4.
+1. **More formats.** NumPy `.npy`, writing EVT3, HDF5, AEDAT4.
 2. **Tools and integrations.** An `ebi` command-line tool (`convert`, `render`, `info`),
    a settings file, real-time streaming from cameras, and Python bindings.
 
