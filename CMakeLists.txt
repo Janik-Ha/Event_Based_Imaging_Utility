@@ -8,6 +8,7 @@ add_library(ebi STATIC
     src/io/png.cpp
     src/io/dat.cpp
     src/io/evt2.cpp
+    src/io/evt3.cpp
     src/io/open.cpp
     src/render/renderer.cpp
     src/render/frame_builder.cpp

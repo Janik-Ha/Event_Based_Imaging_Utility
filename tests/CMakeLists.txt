@@ -16,6 +16,7 @@ add_executable(ebi_tests
     test_video.cpp
     test_dat.cpp
     test_evt2.cpp
+    test_evt3.cpp
     test_open.cpp
     test_simulator.cpp
     test_video_reader.cpp

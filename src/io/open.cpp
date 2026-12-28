@@ -2,10 +2,13 @@
 
 #include <stdexcept>
 #include <string>
+#include <fstream>
 
 #include "io/dat.hpp"
 #include "io/evt2.hpp"
+#include "io/evt3.hpp"
 #include "io/csv.hpp"
+#include "prophesee.hpp"
 
 namespace io
 
@@ -19,7 +22,15 @@ namespace io
         }
         else if (ext == ".raw")
         {
-            return std::make_unique<EVT2Reader>(path);
+            std::ifstream in(path, std::ios::binary);
+            if (prophesee::read_raw_header(in).encoding == "EVT3")
+            {
+                return std::make_unique<EVT3Reader>(path);
+            }
+            else
+            {
+                return std::make_unique<EVT2Reader>(path);
+            }
         }
         else if (ext == ".csv")
         {

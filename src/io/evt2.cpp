@@ -1,9 +1,7 @@
 #include "io/evt2.hpp"
 
-#include <charconv>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 
 #include "prophesee.hpp"
 
@@ -20,55 +18,6 @@ namespace io
         constexpr std::int64_t kTimeHighWrap = EVT2_TIMESTAMP_WRAP >> kTimeLowBits;
 
         constexpr prophesee::Limits kLimits{"EVT2", EVT2_MAX_COORDINATE, EVT2_TIMESTAMP_WRAP, std::nullopt};
-
-        std::optional<std::string_view> header_value(std::string_view line, std::string_view keyword)
-        {
-            if (line.substr(0, keyword.size()) != keyword)
-            {
-                return std::nullopt;
-            }
-            line.remove_prefix(keyword.size());
-            if (line.empty() || line.front() != ' ')
-            {
-                return std::nullopt;
-            }
-            while (!line.empty() && line.front() == ' ')
-            {
-                line.remove_prefix(1);
-            }
-            while (!line.empty() && line.back() == ' ')
-            {
-                line.remove_suffix(1);
-            }
-            return line;
-        }
-
-        std::string_view next_part(std::string_view &text, char separator)
-        {
-            const std::size_t end = text.find(separator);
-            const std::string_view part = text.substr(0, end);
-            text.remove_prefix(end == std::string_view::npos ? text.size() : end + 1);
-            return part;
-        }
-
-        std::optional<std::uint16_t> parse_size(std::string_view text)
-        {
-            std::uint16_t value = 0;
-            const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
-            if (result.ec != std::errc() || result.ptr != text.data() + text.size())
-            {
-                return std::nullopt;
-            }
-            return value;
-        }
-
-        void require_encoding(std::string_view found, std::string_view expected)
-        {
-            if (found != expected)
-            {
-                throw std::runtime_error("EVT2: unsupported encoding " + std::string(found));
-            }
-        }
 
         std::uint32_t load_le32(const std::uint8_t *bytes)
         {
@@ -89,55 +38,12 @@ namespace io
             throw std::runtime_error("EVT2: Failed to open file for reading: " + path.string());
         }
 
-        std::optional<std::uint16_t> width, height;
-        std::string line;
-        while (prophesee::next_is_header_line(in_))
+        const prophesee::RawHeader header = prophesee::read_raw_header(in_);
+        if (!header.encoding.empty() && header.encoding != "EVT2")
         {
-            std::getline(in_, line);
-            if (!line.empty() && line.back() == '\r')
-            {
-                line.pop_back();
-            }
-
-            const std::string_view line_view = std::string_view(line).substr(2);
-            if (line_view == "end")
-            {
-                break;
-            }
-            if (const auto format = header_value(line_view, "format"); format)
-            {
-                std::string_view options = *format;
-                require_encoding(next_part(options, ';'), "EVT2");
-                while (!options.empty())
-                {
-                    std::string_view value = next_part(options, ';');
-                    const std::string_view name = next_part(value, '=');
-                    if (name == "width")
-                    {
-                        width = parse_size(value);
-                    }
-                    if (name == "height")
-                    {
-                        height = parse_size(value);
-                    }
-                }
-            }
-            if (const auto geometry = header_value(line_view, "geometry"); geometry)
-            {
-                std::string_view size = *geometry;
-                width = parse_size(next_part(size, 'x'));
-                height = parse_size(size);
-            }
-            if (const auto version = header_value(line_view, "evt"); version)
-            {
-                require_encoding(*version, "2.0");
-            }
+            throw std::runtime_error("EVT2: unsupported encoding " + header.encoding);
         }
-
-        if (width && height)
-        {
-            resolution_ = core::Resolution{*width, *height};
-        }
+        resolution_ = header.resolution;
     }
 
     bool EVT2Reader::refill()

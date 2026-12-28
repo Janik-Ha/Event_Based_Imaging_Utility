@@ -6,6 +6,8 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <charconv>
+#include <string_view>
 
 #include "core/event.hpp"
 
@@ -27,6 +29,116 @@ namespace io::prophesee
         const bool header = in.gcount() == 2 && two[0] == '%' && two[1] == ' ';
         in.clear();
         in.seekg(start);
+        return header;
+    }
+
+    inline std::optional<std::string_view> header_value(std::string_view line, std::string_view keyword)
+    {
+        if (line.substr(0, keyword.size()) != keyword)
+        {
+            return std::nullopt;
+        }
+        line.remove_prefix(keyword.size());
+        if (line.empty() || line.front() != ' ')
+        {
+            return std::nullopt;
+        }
+        while (!line.empty() && line.front() == ' ')
+        {
+            line.remove_prefix(1);
+        }
+        while (!line.empty() && line.back() == ' ')
+        {
+            line.remove_suffix(1);
+        }
+        return line;
+    }
+
+    inline std::string_view next_part(std::string_view &text, char separator)
+    {
+        const std::size_t end = text.find(separator);
+        const std::string_view part = text.substr(0, end);
+        text.remove_prefix(end == std::string_view::npos ? text.size() : end + 1);
+        return part;
+    }
+
+    inline std::optional<std::uint16_t> parse_size(std::string_view text)
+    {
+        std::uint16_t value = 0;
+        const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+        if (result.ec != std::errc() || result.ptr != text.data() + text.size())
+        {
+            return std::nullopt;
+        }
+        return value;
+    }
+
+    struct RawHeader
+    {
+        std::string encoding;
+        std::optional<core::Resolution> resolution;
+    };
+
+    inline RawHeader read_raw_header(std::istream &in)
+    {
+        RawHeader header;
+        std::optional<std::uint16_t> width, height;
+        std::string line;
+        while (next_is_header_line(in))
+        {
+            std::getline(in, line);
+            if (!line.empty() && line.back() == '\r')
+            {
+                line.pop_back();
+            }
+
+            const std::string_view line_view = std::string_view(line).substr(2);
+            if (line_view == "end")
+            {
+                break;
+            }
+            if (const auto format = header_value(line_view, "format"); format)
+            {
+                std::string_view options = *format;
+                header.encoding = next_part(options, ';');
+                while (!options.empty())
+                {
+                    std::string_view value = next_part(options, ';');
+                    const std::string_view name = next_part(value, '=');
+                    if (name == "width")
+                    {
+                        width = parse_size(value);
+                    }
+                    if (name == "height")
+                    {
+                        height = parse_size(value);
+                    }
+                }
+            }
+            if (const auto geometry = header_value(line_view, "geometry"); geometry)
+            {
+                std::string_view size = *geometry;
+                width = parse_size(next_part(size, 'x'));
+                height = parse_size(size);
+            }
+            if (const auto version = header_value(line_view, "evt"); version)
+            {
+                header.encoding = *version;
+                if (*version == "2.0")
+                {
+                    header.encoding = "EVT2";
+                }
+                if (*version == "3.0")
+                {
+                    header.encoding = "EVT3";
+                }
+            }
+        }
+
+        if (width && height)
+        {
+            header.resolution = core::Resolution{*width, *height};
+        }
         return header;
     }
 

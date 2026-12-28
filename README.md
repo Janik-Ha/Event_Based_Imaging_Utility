@@ -2,13 +2,14 @@
 
 This is a small C++20 project for working with data from event cameras (also called DVS or
 neuromorphic cameras). It can read event streams, split them into time windows, and turn
-them into images or videos. I wanted to make it easier to inspect event-camera data without
-needing a large library or extra dependencies.
+them into images or videos. It can also turn an ordinary video into simulated events. I wanted
+to make it easier to inspect event-camera data without needing a large library or extra
+dependencies.
 
 > **Status: early development.** The core types, CSV, DAT and EVT2 files, rendering, time
-> windows, PNG output, and MP4 video export are implemented and have tests. The items in the
-> [Roadmap](#roadmap) are ideas for later and are not available yet. Some interfaces may
-> still change.
+> windows, PNG output, MP4 video export, and simulating events from video are implemented and
+> have tests. The items in the [Roadmap](#roadmap) are ideas for later and are not available
+> yet. Some interfaces may still change.
 
 ## What an event camera produces
 
@@ -50,6 +51,7 @@ formats cannot store them.
 | Rendering | Events to RGB image: latest event, net change or fading; configurable colours |
 | Images    | PNG (gray or RGB, no external library)                                |
 | Video     | MP4 / MKV / MOV via ffmpeg (H.264, `yuv420p`), optional at runtime    |
+| Simulation | Ordinary video to events, with contrast threshold, refractory period and noise |
 | Tests     | Catch2 unit tests for every module; ffmpeg tests skip if it is missing |
 
 ## Requirements
@@ -61,9 +63,10 @@ formats cannot store them.
 - Internet access on the first configure: the tests download
   [Catch2](https://github.com/catchorg/Catch2) v3.7.1 through CMake `FetchContent`.
 - Optional: Python 3, to generate the moving-dot sample data.
-- Optional: [ffmpeg](https://ffmpeg.org/) with `ffprobe`, to write videos. The build does not
-  need it; only `ebi_render_video` and the video tests use it at runtime.
-  On Windows: `winget install Gyan.FFmpeg`, then open a new terminal and check `ffmpeg -version`.
+- Optional: [ffmpeg](https://ffmpeg.org/) with `ffprobe`, to read and write videos. The build
+  does not need it; only `ebi_render_video`, `ebi_video_to_events` and the video tests use it at
+  runtime. On Ubuntu: `sudo apt install ffmpeg`. On Windows: `winget install Gyan.FFmpeg`, then
+  open a new terminal and check `ffmpeg -version`.
 
 The library itself does not need any third-party libraries.
 
@@ -114,7 +117,7 @@ python examples/make_dot_csv.py > examples/dot.csv
 ### 3. Render events into one PNG
 
 ```sh
-# usage: ebi_render_csv <in.csv> <out.png> <width> <height> [t_begin_us t_end_us] [latest|accumulate|decay]
+# usage: ebi_render_csv <in> <out.png> <width> <height> [t_begin_us t_end_us] [latest|accumulate|decay]
 ./build/ebi_render_csv examples/dot.csv all.png 160 120
 ./build/ebi_render_csv examples/dot.csv window.png 160 120 60000 64000
 ./build/ebi_render_csv examples/dot.csv fading.png 160 120 40000 64000 decay
@@ -127,7 +130,7 @@ window in which older events fade out. See [Render modes](#concepts) for the las
 ### 4. Render a sequence of frames
 
 ```sh
-# usage: ebi_render_frames <in.csv> <out_dir> <width> <height> <window_us>
+# usage: ebi_render_frames <in> <out_dir> <width> <height> <window_us>
 ./build/ebi_render_frames examples/dot.csv frames 160 120 10000
 # 12 frames written to frames
 ```
@@ -139,7 +142,7 @@ longer trails.
 ### 5. Render a video you can watch
 
 ```sh
-# usage: ebi_render_video <in.csv> <out.mp4> <width> <height> <window_us> [fps]
+# usage: ebi_render_video <in> <out.mp4> <width> <height> <window_us> [fps]
 ./build/ebi_render_video examples/dot.csv dot.mp4 160 120 10000
 # 12 frames written to dot.mp4
 # playback speed: 0.3x real time
@@ -155,6 +158,28 @@ speed when it finishes. For example, a 10 ms window at 30 fps plays at 0.3× rea
 
 To write a video, the output file must be writable and its folder must already exist. If
 `ffmpeg` is missing, the program prints an error and exits.
+
+### 6. Turn a video into events
+
+```sh
+# a test video: a white square moving to the right
+ffmpeg -f lavfi -i "color=gray:s=320x240:r=100:d=1" -f lavfi -i "color=white:s=40x40:r=100:d=1" -filter_complex "[0][1]overlay=x=20+240*t:y=100" square.mp4
+
+# usage: ebi_video_to_events <in.mp4> <out> [threshold]
+./build/ebi_video_to_events square.mp4 square.raw
+# 100 frames, 320x240, 90555 events written to square.raw
+
+./build/ebi_render_video square.raw square_events.mp4 320 240 10000
+# 99 frames written to square_events.mp4
+# playback speed: 0.3x real time
+```
+
+The extension of the output file selects the format: `.csv`, `.dat` or `.raw`. The render
+programs from the steps above read all three as well. A lower threshold gives more events.
+
+Between two frames the brightness is assumed to change evenly, so the time of an event is an
+estimate. Videos with a high frame rate (100 fps or more) give more realistic events. The
+timestamps follow the playback speed of the file, so a slow-motion clip gives slow events.
 
 ## Using the library
 
@@ -222,6 +247,10 @@ io::copy_events(source, sink);
 If an event cannot be stored in the format, `write` throws `std::invalid_argument` and writes
 nothing of that call.
 
+**Choosing the format by file extension.** `io::open_source(path)` and
+`io::open_sink(path, resolution)` pick the reader or writer for `.csv`, `.dat` and `.raw`. Any
+other extension throws `std::invalid_argument`.
+
 **Render modes.** An image has one colour per pixel, but a pixel can have many events in one
 time window. `RenderSettings::mode` decides what happens then:
 
@@ -247,6 +276,33 @@ writer.close(); // finishes the file and throws if ffmpeg reported an error
 program name. A `crf` of 0 is lossless, 18 is usually visually lossless, and 51 is the
 lowest quality. Writing an image with the wrong size or without 3 channels throws
 `std::invalid_argument`.
+
+**Simulating events.** `sim::EventSimulator` takes gray frames with increasing timestamps and
+returns the events a camera would have sent since the previous frame. The first frame only sets
+the starting brightness. `video::VideoReader` supplies such frames from a video file:
+
+```cpp
+video::VideoReader reader("in.mp4");
+sim::EventSimulator simulator(reader.resolution(), sim::SimulatorSettings{.threshold = 0.2});
+const auto sink = io::open_sink("out.raw", reader.resolution());
+
+core::Image frame;
+std::int64_t index = 0;
+while (reader.read(frame))
+{
+    const std::int64_t t_us = std::llround(static_cast<double>(index++) * 1e6 / reader.fps());
+    sink->write(simulator.add_frame(frame, t_us));
+}
+sink->close();
+```
+
+| Setting            | Default | Meaning                                                      |
+|--------------------|---------|--------------------------------------------------------------|
+| `threshold`        | 0.3     | change in log brightness that triggers an event              |
+| `threshold_spread` | 0.05    | standard deviation of the threshold from pixel to pixel      |
+| `refractory_us`    | 100     | time a pixel is blind after an event                         |
+| `noise_hz`         | 0.1     | random events per pixel and second; `0` turns noise off      |
+| `noise_seed`       | 0       | seed for the noise and the thresholds; same seed, same events |
 
 **Time windows.** `render::FrameBuilder` goes through a recording from its first event to its
 last and makes one image for each time window:
@@ -316,11 +372,14 @@ It skips external trigger events.
 include/
   core/      Event, Resolution, Image, time_slice, is_time_sorted
   io/        EventSource and EventSink interfaces, read_all, copy_events,
-             CSV / DAT / EVT2 readers and writers, PNG writer
+             open_source and open_sink, CSV / DAT / EVT2 readers and writers,
+             PNG writer
   render/    Renderer (events -> image), FrameBuilder (time windows)
-  video/     ProcessPipe (talks to ffmpeg), VideoWriter (frames -> MP4)
+  sim/       EventSimulator (gray frames -> events)
+  video/     ProcessPipe (talks to ffmpeg), VideoWriter (frames -> MP4),
+             VideoReader (video -> gray frames)
 src/         implementations, same structure as include/
-examples/    small programs (render_video.cpp is the video one) and sample data
+examples/    small programs (reading, rendering, video to events) and sample data
 tests/       Catch2 unit tests
 ```
 
@@ -328,11 +387,8 @@ tests/       Catch2 unit tests
 
 Roughly in this order:
 
-
-1. **Video to events.** Decode ordinary video and simulate what an event camera would
-   have recorded, with configurable contrast threshold, refractory period and noise.
-2. **More formats.** NumPy `.npy`, Prophesee RAW with EVT3, HDF5, AEDAT4.
-3. **Tools and integrations.** An `ebi` command-line tool (`convert`, `render`, `info`),
+1. **More formats.** NumPy `.npy`, Prophesee RAW with EVT3, HDF5, AEDAT4.
+2. **Tools and integrations.** An `ebi` command-line tool (`convert`, `render`, `info`),
    a settings file, real-time streaming from cameras, and Python bindings.
 
 ## License
